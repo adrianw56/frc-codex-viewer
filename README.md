@@ -70,6 +70,10 @@ services:
     volumes:
       # Persists the database data in the tmp directory between startups
       - ./tmp/postgres:/var/lib/postgresql/data
+  localstack:
+    volumes:
+      # Persists the S3 buckets and their contents in the tmp directory between startups
+      - ./tmp/localstack:/var/lib/localstack
 ```
 
 ### Compose
