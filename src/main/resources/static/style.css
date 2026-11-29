@@ -10,6 +10,21 @@ html, body {
     max-width: 1200px;
 }
 
+@media (min-width: 40.0625em) {
+    .govuk-width-container,
+    header > div {
+        margin-right: 30px;
+        margin-left: 30px;
+    }
+}
+@media (min-width: 1260px) {
+    .govuk-width-container,
+    header > div {
+        margin-right: auto;
+        margin-left: auto;
+    }
+}
+
 @media (min-width: 48.0625em) {
     .govuk-header__logo {
         width: 10%; /* Reduce width of logo container */
