@@ -7,6 +7,7 @@ import java.util.concurrent.ExecutionException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import tools.jackson.databind.JsonNode;
@@ -29,10 +30,11 @@ public class LambdaManagerImpl implements LambdaManager {
 	private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 	private final LambdaAsyncClient client;
 	private final FilingIndexProperties properties;
+	private CompletableFuture<?> localInvokeTail = CompletableFuture.completedFuture(null);
 
+	@Autowired
 	public LambdaManagerImpl(FilingIndexProperties properties) {
-		this.properties = properties;
-		this.client = LambdaAsyncClient.builder()
+		this(properties, LambdaAsyncClient.builder()
 				.httpClientBuilder(NettyNioAsyncHttpClient.builder()
 						.maxConcurrency(100)
 						.readTimeout(Duration.ofSeconds(properties.awsLambdaTimeoutSeconds()))
@@ -43,7 +45,12 @@ public class LambdaManagerImpl implements LambdaManager {
 						.apiCallAttemptTimeout(Duration.ofSeconds(properties.awsLambdaTimeoutSeconds()))
 						.apiCallTimeout(Duration.ofSeconds(properties.awsLambdaTimeoutSeconds()))
 						.build())
-				.build();
+				.build());
+	}
+
+	LambdaManagerImpl(FilingIndexProperties properties, LambdaAsyncClient client) {
+		this.properties = properties;
+		this.client = client;
 	}
 
 	private SdkBytes serializePayload(FilingPayload payload) {
@@ -55,28 +62,29 @@ public class LambdaManagerImpl implements LambdaManager {
 				.functionName(properties.awsLambdaFunctionName())
 				.payload(serializePayload(payload))
 				.build();
-		return client.invoke(request);
+		if (properties.isAws()) {
+			return client.invoke(request);
+		}
+		// Local Lambda container can't currently handle concurrent requests (as it's meant to emulate
+		// a single Lambda container which is never tasked with concurrent requests).
+		// This may be improved upon in the future:
+		// https://github.com/aws/aws-lambda-runtime-interface-emulator/issues/97
+		synchronized (this) {
+			CompletableFuture<InvokeResponse> next = localInvokeTail
+					.handle((ignored, err) -> null)
+					.thenCompose(ignored -> {
+						LOG.info("Invoking local lambda function...");
+						return client.invoke(request).whenComplete((res, err) ->
+								LOG.info("Completed local lambda function invocation.")
+						);
+					});
+			localInvokeTail = next;
+			return next;
+		}
 	}
 
 	public InvokeResponse invokeSync(FilingPayload payload) throws ExecutionException, InterruptedException {
-		if (properties.isAws()) {
-			CompletableFuture<InvokeResponse> future = invokeAsync(payload);
-			return future.get();
-		} else {
-			// Local Lambda container can't currently handle concurrent requests (as it's meant to emulate
-			// a single Lambda container which is never tasked with concurrent requests).
-			// This may be improved upon in the future:
-			// https://github.com/aws/aws-lambda-runtime-interface-emulator/issues/97
-			synchronized (this) {
-				LOG.info("Invoking lambda function...");
-				try {
-					CompletableFuture<InvokeResponse> future = invokeAsync(payload);
-					return future.get();
-				} finally {
-					LOG.info("Completed lambda function invocation.");
-				}
-			}
-		}
+		return invokeAsync(payload).get();
 	}
 
 	public FilingResultRequest parseResult(InvokeResponse invokeResponse) {
