@@ -161,10 +161,6 @@ public class SearchFilingsRequest {
 		return status;
 	}
 
-	public boolean isEmpty() {
-		return StringUtils.isEmpty(searchText);
-	}
-
 	public void setAdmin(Boolean admin) {
 		this.admin = admin;
 	}

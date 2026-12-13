@@ -103,7 +103,10 @@ public class HomeController {
 	}
 
 	@GetMapping("/")
-	public ModelAndView indexPage(@ModelAttribute SearchFilingsRequest searchFilingsRequest) throws Exception {
+	public ModelAndView indexPage(
+			@ModelAttribute SearchFilingsRequest searchFilingsRequest,
+			HttpServletRequest request
+	) throws Exception {
 		ModelAndView model = new ModelAndView("index");
 		model.addObject("minDocumentDateError", getDateValidation(searchFilingsRequest::getMinDocumentDate));
 		model.addObject("minFilingDateError", getDateValidation(searchFilingsRequest::getMinFilingDate));
@@ -117,7 +120,7 @@ public class HomeController {
 		List<Filing> filings;
 		long filingsCount = 0;
 		String message = null;
-		if (searchFilingsRequest.isEmpty()) {
+		if (request.getParameterMap().isEmpty()) {
 			LOG.info("[ANALYTICS] HOME_PAGE");
 			filings = null;
 		} else {
