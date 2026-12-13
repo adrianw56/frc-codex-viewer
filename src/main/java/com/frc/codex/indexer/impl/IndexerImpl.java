@@ -384,9 +384,6 @@ public class IndexerImpl implements Indexer {
 		if (concurrency < 1) {
 			return;
 		}
-		if (databaseManager.checkRegistryLimit(RegistryCode.FCA, properties.filingLimitFca())) {
-			return;
-		}
 		LOG.info("Starting preprocessing of FCA filings via Lambda.");
 		Queue<Filing> filings = new LinkedList<>(databaseManager.getFilingsByStatus(FilingStatus.PENDING, RegistryCode.FCA));
 		@SuppressWarnings("unchecked")
@@ -398,9 +395,6 @@ public class IndexerImpl implements Indexer {
 					Filing filing = filings.poll();
 					if (filing == null) {
 						continue; // Nothing new to add, allow other futures to complete.
-					}
-					if (databaseManager.checkRegistryLimit(RegistryCode.FCA, properties.filingLimitFca())) {
-						continue; // Limit reached, allow other futures to complete.
 					}
 					// Invoke the Lambda function and assign to the future slot.
 					LOG.info("Started preprocessing of FCA filing via Lambda: {}", filing.getFilingId());
