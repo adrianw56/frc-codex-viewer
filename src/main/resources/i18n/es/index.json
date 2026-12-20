@@ -63,6 +63,7 @@
     },
     "entityDormant": "Entity Dormant: ",
     "entityDormantTooltip": "Whether the entity is reported as dormant in the filing. This information may not be available for all entities.",
+    "exportCsv": "Export results as CSV",
     "header": "Resultados",
     "legalFormEntity": "Legal Form: ",
     "legalFormEntityTooltip": "The legal form of the entity, such as Ltd, PLC, or LLP. This information may not be available for all entities.",

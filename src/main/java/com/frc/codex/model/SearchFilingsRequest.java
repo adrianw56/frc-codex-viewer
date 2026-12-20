@@ -70,8 +70,20 @@ public class SearchFilingsRequest {
 	}
 
 	public String getLink(int pageNumber) {
-		String query = buildQuery("searchText", getSearchText()) +
-				buildQuery("pageNumber", pageNumber) +
+		return ("/?" + buildQueryParams(pageNumber));
+	}
+
+	public String getExportLink() {
+		String query = buildQueryParams(null);
+		if (query.endsWith("&")) {
+			query = query.substring(0, query.length() - 1);
+		}
+		return query.isEmpty() ? "/export" : "/export?" + query;
+	}
+
+	private String buildQueryParams(Integer pageNumber) {
+		return buildQuery("searchText", getSearchText()) +
+				(pageNumber != null ? buildQuery("pageNumber", pageNumber) : "") +
 				buildQuery("minDocumentDateDay", getMinDocumentDateDay()) +
 				buildQuery("minDocumentDateMonth", getMinDocumentDateMonth()) +
 				buildQuery("minDocumentDateYear", getMinDocumentDateYear()) +
@@ -96,7 +108,6 @@ public class SearchFilingsRequest {
 				buildListQuery("accountsType", getAccountsType()) +
 				buildBooleanFilterQuery("legalFormEntityFilter", isLegalFormEntityFilter()) +
 				buildListQuery("legalFormEntity", getLegalFormEntity());
-		return ("/?" + query);
 	}
 
 	public long getOffset() {

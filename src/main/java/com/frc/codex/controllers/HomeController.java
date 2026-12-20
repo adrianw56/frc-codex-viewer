@@ -1,7 +1,10 @@
 package com.frc.codex.controllers;
 
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -11,14 +14,19 @@ import java.util.concurrent.Callable;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import com.frc.codex.model.RegistryCode;
 import com.frc.codex.model.SearchFieldKey;
 import com.frc.codex.model.SearchFieldOption;
 import com.frc.codex.model.SearchFilingsResult;
@@ -28,12 +36,28 @@ import com.frc.codex.model.Filing;
 import com.frc.codex.model.SearchFilingsRequest;
 import com.frc.codex.model.SurveyRequest;
 import com.frc.codex.support.SupportManager;
+import com.opencsv.CSVWriter;
 
 import jakarta.servlet.http.HttpServletRequest;
 
 @Controller
 public class HomeController {
 	private static final Logger LOG = LoggerFactory.getLogger(HomeController.class);
+	private static final int EXPORT_BATCH_SIZE = 500;
+	private static final DateTimeFormatter EXPORT_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+	private static final String[] EXPORT_HEADERS = {
+			"Company Name",
+			"Company Number",
+			"Registry",
+			"Document Date",
+			"Date Filed",
+			"Entity Dormant",
+			"Accounting Standards",
+			"Audit Status",
+			"Accounts Type",
+			"Legal Form",
+			"Viewer Link"
+	};
 	private final DatabaseManager databaseManager;
 	private final int searchMaximumPages;
 	private final int searchPageSize;
@@ -243,6 +267,92 @@ public class HomeController {
 			return true;
 		}
 		return selected.size() < allOptions.size();
+	}
+
+	@GetMapping("/export")
+	public ResponseEntity<StreamingResponseBody> exportSearchResults(
+			@ModelAttribute SearchFilingsRequest searchFilingsRequest,
+			HttpServletRequest request
+	) {
+		LOG.info("[ANALYTICS] EXPORT_CSV");
+		Map<String, Boolean> searchFieldSettings = databaseManager.getSearchFieldSettings();
+		boolean documentDateEnabled = Boolean.TRUE.equals(searchFieldSettings.get(SearchFieldKey.DOCUMENT_DATE.getKey()));
+		try {
+			searchFilingsRequest.getMinFilingDate();
+			searchFilingsRequest.getMaxFilingDate();
+			if (documentDateEnabled) {
+				searchFilingsRequest.getMinDocumentDate();
+				searchFilingsRequest.getMaxDocumentDate();
+			}
+		} catch (DateTimeException e) {
+			return ResponseEntity.badRequest()
+					.contentType(MediaType.TEXT_PLAIN)
+					.body(out -> out.write(e.getMessage().getBytes(StandardCharsets.UTF_8)));
+		}
+
+		searchFilingsRequest.setStatus(null);
+		searchFilingsRequest.setPageSize(EXPORT_BATCH_SIZE);
+		final String baseUrl = ServletUriComponentsBuilder.fromContextPath(request).build().toUriString();
+
+		StreamingResponseBody body = outputStream -> {
+			try (CSVWriter writer = new CSVWriter(new OutputStreamWriter(outputStream, StandardCharsets.UTF_8))) {
+				writer.writeNext(EXPORT_HEADERS, false);
+				int pageNumber = 1;
+				while (true) {
+					searchFilingsRequest.setPageNumber(pageNumber);
+					List<Filing> batch = databaseManager.searchFilings(searchFilingsRequest);
+					if (batch.isEmpty()) {
+						break;
+					}
+					for (Filing filing : batch) {
+						String viewerPath = filing.getViewerLink();
+						String viewerUrl = baseUrl + (viewerPath.startsWith("/") ? viewerPath : "/" + viewerPath);
+						writer.writeNext(new String[] {
+								sanitizeCsvField(filing.getCompanyName()),
+								sanitizeCsvField(filing.getCompanyNumber()),
+								sanitizeCsvField(displayRegistryName(filing.getRegistryCode())),
+								filing.getDocumentDate() != null ? EXPORT_DATE_FORMAT.format(filing.getDocumentDate()) : "",
+								sanitizeCsvField(filing.displayFilingDate()),
+								sanitizeCsvField(filing.displayEntityDormant()),
+								sanitizeCsvField(filing.displayAccountingStandardsApplied()),
+								sanitizeCsvField(filing.displayAccountsStatusAuditedOrUnaudited()),
+								sanitizeCsvField(filing.displayAccountsType()),
+								sanitizeCsvField(filing.displayLegalFormEntity()),
+								sanitizeCsvField(viewerUrl)
+						}, false);
+					}
+					if (batch.size() < EXPORT_BATCH_SIZE) {
+						break;
+					}
+					pageNumber++;
+				}
+				writer.flush();
+			}
+		};
+
+		return ResponseEntity.ok()
+				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"search-results.csv\"")
+				.contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
+				.body(body);
+	}
+
+	private String displayRegistryName(String registryCode) {
+		if (registryCode == null) {
+			return "";
+		}
+		for (RegistryCode code : RegistryCode.values()) {
+			if (code.getCode().equals(registryCode)) {
+				return code.getShortName();
+			}
+		}
+		return registryCode;
+	}
+
+	private String sanitizeCsvField(String value) {
+		if (value == null) {
+			return "";
+		}
+		return value.replace('\r', ' ').replace('\n', ' ');
 	}
 
 	@GetMapping("/help")

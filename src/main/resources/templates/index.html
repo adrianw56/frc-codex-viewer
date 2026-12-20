@@ -401,7 +401,16 @@
         </p>
         <div th:if="${searchFilingsResult.getFilings() != null && searchFilingsResult.getFilings().size() > 0}" class="search-result">
             <h3 class="govuk-heading-m" data-i18n="index:results.header">Results</h3>
-            <h5 class="govuk-heading-s"> <span th:text="${filingsCount}"></span> <span data-i18n="index:results.totalFilingsMatched">total filings matched.</span></h5>
+            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5rem;">
+                <h5 class="govuk-heading-s" style="margin-bottom: 0;"> <span th:text="${filingsCount}"></span> <span data-i18n="index:results.totalFilingsMatched">total filings matched.</span></h5>
+                <a th:href="${searchFilingsRequest.getExportLink()}"
+                   class="govuk-link govuk-body-s"
+                   download="search-results.csv"
+                   style="display: inline-flex; align-items: center; gap: 0.35rem;">
+                    <img class="icon" src="/icons/download.svg" alt="" height="16" width="16">
+                    <span data-i18n="index:results.exportCsv">Export results as CSV</span>
+                </a>
+            </div>
             <div th:each="filing, iter : ${searchFilingsResult.getFilings()}" th:id="|result-${iter.index}|">
                 <hr/>
                 <div class="govuk-grid-row">

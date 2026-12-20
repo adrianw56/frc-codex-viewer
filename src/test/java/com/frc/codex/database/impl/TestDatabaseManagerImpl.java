@@ -29,7 +29,13 @@ import com.frc.codex.model.companieshouse.CompaniesHouseArchive;
 @Component
 @Profile("test")
 public class TestDatabaseManagerImpl implements DatabaseManager {
+	private List<Filing> stubbedSearchFilings = List.of();
+
 	public TestDatabaseManagerImpl() {}
+
+	public void setStubbedSearchFilings(List<Filing> filings) {
+		this.stubbedSearchFilings = filings == null ? List.of() : filings;
+	}
 
 	public void applyFilingResult(FilingResultRequest filingResultRequest) { }
 
@@ -102,7 +108,7 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 	}
 
 	public long getFilingsCount(SearchFilingsRequest searchFilingsRequest) {
-		return 0;
+		return stubbedSearchFilings.size();
 	}
 
 	public long getRegistryCount(RegistryCode registryCode) {
@@ -144,7 +150,9 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 	public void updateSearchFieldSettings(Map<String, Boolean> settings) { }
 
 	public List<Filing> searchFilings(SearchFilingsRequest searchFilingsRequest) {
-		return List.of();
+		int fromIndex = (int) Math.min(Math.max(0, searchFilingsRequest.getOffset()), stubbedSearchFilings.size());
+		int toIndex = (int) Math.min(fromIndex + Math.max(1, searchFilingsRequest.getLimit()), stubbedSearchFilings.size());
+		return stubbedSearchFilings.subList(fromIndex, toIndex);
 	}
 
 	public void updateFilingStatus(UUID filingId, String status) { }
