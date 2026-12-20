@@ -9,6 +9,9 @@
     "to": "I",
     "year": "Blwyddyn"
   },
+  "documentDate": {
+    "header": "Dyddiad y Ddogfen"
+  },
   "maxResults": "Uchafswm nifer y canlyniadau a ddychwelwyd. Mireiniwch eich chwiliad.",
   "nationalStorageMechanism": "Mecanwaith Cynhesu Cenedlaethol",
   "registry": {

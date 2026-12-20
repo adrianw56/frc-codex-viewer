@@ -9,6 +9,9 @@
     "to": "A",
     "year": "Año"
   },
+  "documentDate": {
+    "header": "Fecha del Documento"
+  },
   "maxResults": "Número máximo de resultados devueltos. Por favor, refine su búsqueda.",
   "nationalStorageMechanism": "Mecanismo de Almacenamiento Nacional",
   "registry": {

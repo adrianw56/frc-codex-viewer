@@ -75,6 +75,18 @@ export class AdvancedSearch {
 
     constructor(codexPage) {
         this.#codexPage = codexPage;
+        this.minDocumentDateYear = new TextInput(this.#codexPage,
+            '//*[@id="min-document-date-year"]', 'Min Document Date Year');
+        this.minDocumentDateMonth = new TextInput(this.#codexPage,
+            '//*[@id="min-document-date-month"]', 'Min Document Date Month');
+        this.minDocumentDateDay = new TextInput(this.#codexPage,
+            '//*[@id="min-document-date-day"]', 'Min Document Date Day');
+        this.maxDocumentDateYear = new TextInput(this.#codexPage,
+            '//*[@id="max-document-date-year"]', 'Max Document Date Year');
+        this.maxDocumentDateMonth = new TextInput(this.#codexPage,
+            '//*[@id="max-document-date-month"]', 'Max Document Date Month');
+        this.maxDocumentDateDay = new TextInput(this.#codexPage,
+            '//*[@id="max-document-date-day"]', 'Max Document Date Day');
         this.minFilingDateYear = new TextInput(this.#codexPage,
             '//*[@id="min-filing-date-year"]', 'Min Date Filed Year');
         this.minFilingDateMonth = new TextInput(this.#codexPage,
