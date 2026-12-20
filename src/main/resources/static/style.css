@@ -137,18 +137,6 @@ header > div {
     .header-toolbar .govuk-select {
         min-width: 0;
     }
-    /* Collapse the desktop alignment spacer legend when From/To date fields stack on mobile */
-    .date-filed-legend-spacer {
-        position: absolute !important;
-        width: 1px !important;
-        height: 1px !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        overflow: hidden !important;
-        clip: rect(0 0 0 0) !important;
-        clip-path: inset(50%) !important;
-        white-space: nowrap !important;
-    }
 }
 
 header > div > div:first-child a {

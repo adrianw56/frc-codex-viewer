@@ -36,99 +36,98 @@
                        type="text"
                        th:field="*{searchText}">
             </div>
-            <div class="govuk-grid-row">
-                <div class="govuk-grid-column-one-half">
-                    <div class="govuk-form-group" th:classappend="${minFilingDateError != null} ? govuk-form-group--error : govuk-form-group--valid">
-                        <fieldset class="govuk-fieldset" role="group" aria-describedby="min-filing-date-hint">
-                            <legend class="govuk-fieldset__legend govuk-fieldset__legend--l">
-                                <h1 class="govuk-fieldset__legend"> <span data-i18n="index:dateFiled.header"> Date Filed </span>
-                                    <span class="index-link">
-                                            <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                            <span class="index-tooltip index-tooltip-left">
-                                                <span class="original-text" data-i18n="index:results.dateFiledTooltip">The date on which the report was filed with Companies House Registry or FCA.</span>
-                                            </span>
-                                    </span>
-                                </h1>
-                            </legend>
-                            <div id="min-filing-date-hint" class="govuk-hint" data-i18n="index:dateFiled.from">
-                                From
-                            </div>
-                            <p th:if="${minFilingDateError != null}" id="min-filing-date-error" class="govuk-error-message">
-                                <span class="govuk-visually-hidden" data-i18n="index:dateFiled.error">Error:</span><span th:text="${minFilingDateError}"></span>
-                            </p>
-                            <div class="govuk-date-input" id="min-filing-date">
-                                <div class="govuk-date-input__item">
-                                    <div class="govuk-form-group">
-                                        <label class="govuk-label govuk-date-input__label" for="min-filing-date-year" data-i18n="index:dateFiled.year">
-                                            Year
-                                        </label>
-                                        <input class="govuk-input govuk-date-input__input govuk-input--width-4" id="min-filing-date-year" th:field="*{minFilingDateYear}" type="text" inputmode="numeric">
+            <fieldset class="govuk-fieldset">
+                <legend class="govuk-fieldset__legend govuk-fieldset__legend--l">
+                    <h1 class="govuk-fieldset__legend"> <span data-i18n="index:dateFiled.header"> Date Filed </span>
+                        <span class="index-link">
+                                <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
+                                <span class="index-tooltip index-tooltip-left">
+                                    <span class="original-text" data-i18n="index:results.dateFiledTooltip">The date on which the report was filed with Companies House Registry or FCA.</span>
+                                </span>
+                        </span>
+                    </h1>
+                </legend>
+                <div class="govuk-grid-row">
+                    <div class="govuk-grid-column-one-half">
+                        <div class="govuk-form-group" th:classappend="${minFilingDateError != null} ? govuk-form-group--error : govuk-form-group--valid">
+                            <fieldset class="govuk-fieldset" role="group" aria-describedby="min-filing-date-hint">
+                                <legend class="govuk-visually-hidden" data-i18n="index:dateFiled.from">From</legend>
+                                <div id="min-filing-date-hint" class="govuk-hint" data-i18n="index:dateFiled.from">
+                                    From
+                                </div>
+                                <p th:if="${minFilingDateError != null}" id="min-filing-date-error" class="govuk-error-message">
+                                    <span class="govuk-visually-hidden" data-i18n="index:dateFiled.error">Error:</span><span th:text="${minFilingDateError}"></span>
+                                </p>
+                                <div class="govuk-date-input" id="min-filing-date">
+                                    <div class="govuk-date-input__item">
+                                        <div class="govuk-form-group">
+                                            <label class="govuk-label govuk-date-input__label" for="min-filing-date-year" data-i18n="index:dateFiled.year">
+                                                Year
+                                            </label>
+                                            <input class="govuk-input govuk-date-input__input govuk-input--width-4" id="min-filing-date-year" th:field="*{minFilingDateYear}" type="text" inputmode="numeric">
+                                        </div>
+                                    </div>
+                                    <div class="govuk-date-input__item">
+                                        <div class="govuk-form-group">
+                                            <label class="govuk-label govuk-date-input__label" for="min-filing-date-month" data-i18n="index:dateFiled.month">
+                                                Month
+                                            </label>
+                                            <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="min-filing-date-month" th:field="*{minFilingDateMonth}" type="text" inputmode="numeric">
+                                        </div>
+                                    </div>
+                                    <div class="govuk-date-input__item">
+                                        <div class="govuk-form-group">
+                                            <label class="govuk-label govuk-date-input__label" for="min-filing-date-day" data-i18n="index:dateFiled.day">
+                                                Day
+                                            </label>
+                                            <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="min-filing-date-day" th:field="*{minFilingDateDay}" type="text" inputmode="numeric">
+                                        </div>
                                     </div>
                                 </div>
-                                <div class="govuk-date-input__item">
-                                    <div class="govuk-form-group">
-                                        <label class="govuk-label govuk-date-input__label" for="min-filing-date-month" data-i18n="index:dateFiled.month">
-                                            Month
-                                        </label>
-                                        <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="min-filing-date-month" th:field="*{minFilingDateMonth}" type="text" inputmode="numeric">
+                            </fieldset>
+                        </div>
+                    </div>
+                    <div class="govuk-grid-column-one-half">
+                        <div class="govuk-form-group" th:classappend="${maxFilingDateError != null} ? govuk-form-group--error : govuk-form-group--valid">
+                            <fieldset class="govuk-fieldset" role="group" aria-describedby="max-filing-date-hint">
+                                <legend class="govuk-visually-hidden" data-i18n="index:dateFiled.to">To</legend>
+                                <div id="max-filing-date-hint" class="govuk-hint" data-i18n="index:dateFiled.to">
+                                    To
+                                </div>
+                                <p th:if="${maxFilingDateError != null}" id="max-filing-date-error" class="govuk-error-message">
+                                    <span class="govuk-visually-hidden" data-i18n="index:dateFiled.error">Error:</span><span th:text="${maxFilingDateError}"></span>
+                                </p>
+                                <div class="govuk-date-input" id="max-filing-date">
+                                    <div class="govuk-date-input__item">
+                                        <div class="govuk-form-group">
+                                            <label class="govuk-label govuk-date-input__label" for="max-filing-date-year" data-i18n="index:dateFiled.year">
+                                                Year
+                                            </label>
+                                            <input class="govuk-input govuk-date-input__input govuk-input--width-4" id="max-filing-date-year" th:field="*{maxFilingDateYear}" type="text" inputmode="numeric">
+                                        </div>
+                                    </div>
+                                    <div class="govuk-date-input__item">
+                                        <div class="govuk-form-group">
+                                            <label class="govuk-label govuk-date-input__label" for="max-filing-date-month" data-i18n="index:dateFiled.month">
+                                                Month
+                                            </label>
+                                            <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="max-filing-date-month" th:field="*{maxFilingDateMonth}" type="text" inputmode="numeric">
+                                        </div>
+                                    </div>
+                                    <div class="govuk-date-input__item">
+                                        <div class="govuk-form-group">
+                                            <label class="govuk-label govuk-date-input__label" for="max-filing-date-day" data-i18n="index:dateFiled.day">
+                                                Day
+                                            </label>
+                                            <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="max-filing-date-day" th:field="*{maxFilingDateDay}" type="text" inputmode="numeric">
+                                        </div>
                                     </div>
                                 </div>
-                                <div class="govuk-date-input__item">
-                                    <div class="govuk-form-group">
-                                        <label class="govuk-label govuk-date-input__label" for="min-filing-date-day" data-i18n="index:dateFiled.day">
-                                            Day
-                                        </label>
-                                        <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="min-filing-date-day" th:field="*{minFilingDateDay}" type="text" inputmode="numeric">
-                                    </div>
-                                </div>
-                            </div>
-                        </fieldset>
+                            </fieldset>
+                        </div>
                     </div>
                 </div>
-                <div class="govuk-grid-column-one-half">
-                    <div class="govuk-form-group" th:classappend="${maxFilingDateError != null} ? govuk-form-group--error : govuk-form-group--valid">
-                        <fieldset class="govuk-fieldset" role="group" aria-describedby="max-filing-date-hint">
-                            <legend class="govuk-fieldset__legend govuk-fieldset__legend--l date-filed-legend-spacer">
-                                <h1 class="govuk-fieldset__legend">
-                                    <span class="govuk-visually-hidden" data-i18n="index:dateFiled.header">Date Filed</span>&nbsp;
-                                </h1>
-                            </legend>
-                            <div id="max-filing-date-hint" class="govuk-hint" data-i18n="index:dateFiled.to">
-                                To
-                            </div>
-                            <p th:if="${maxFilingDateError != null}" id="max-filing-date-error" class="govuk-error-message">
-                                <span class="govuk-visually-hidden" data-i18n="index:dateFiled.error">Error:</span><span th:text="${maxFilingDateError}"></span>
-                            </p>
-                            <div class="govuk-date-input" id="max-filing-date">
-                                <div class="govuk-date-input__item">
-                                    <div class="govuk-form-group">
-                                        <label class="govuk-label govuk-date-input__label" for="max-filing-date-year" data-i18n="index:dateFiled.year">
-                                            Year
-                                        </label>
-                                        <input class="govuk-input govuk-date-input__input govuk-input--width-4" id="max-filing-date-year" th:field="*{maxFilingDateYear}" type="text" inputmode="numeric">
-                                    </div>
-                                </div>
-                                <div class="govuk-date-input__item">
-                                    <div class="govuk-form-group">
-                                        <label class="govuk-label govuk-date-input__label" for="max-filing-date-month" data-i18n="index:dateFiled.month">
-                                            Month
-                                        </label>
-                                        <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="max-filing-date-month" th:field="*{maxFilingDateMonth}" type="text" inputmode="numeric">
-                                    </div>
-                                </div>
-                                <div class="govuk-date-input__item">
-                                    <div class="govuk-form-group">
-                                        <label class="govuk-label govuk-date-input__label" for="max-filing-date-day" data-i18n="index:dateFiled.day">
-                                            Day
-                                        </label>
-                                        <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="max-filing-date-day" th:field="*{maxFilingDateDay}" type="text" inputmode="numeric">
-                                    </div>
-                                </div>
-                            </div>
-                        </fieldset>
-                    </div>
-                </div>
-            </div>
+            </fieldset>
             <div class="govuk-grid-row">
                 <div class="govuk-grid-column-full">
                     <div class="govuk-form-group">
