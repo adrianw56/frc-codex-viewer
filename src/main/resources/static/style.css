@@ -130,12 +130,46 @@ header > div {
     min-height: 35px;
 }
 
+.govuk-pagination {
+    margin-top: 25px;
+}
+
 @media (max-width: 40.0525em) {
     header > div {
         padding: 0.25rem 15px;
     }
     .header-toolbar .govuk-select {
         min-width: 0;
+    }
+    .govuk-pagination {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+    }
+    .govuk-pagination__list {
+        display: flex;
+        align-items: center;
+    }
+    .govuk-pagination__item,
+    .govuk-pagination__next,
+    .govuk-pagination__prev {
+        min-width: 36px;
+        padding: 10px 8px;
+    }
+    .govuk-pagination__prev {
+        padding-left: 0;
+        padding-right: 10px;
+    }
+    .govuk-pagination__next {
+        padding-left: 10px;
+        padding-right: 0;
+    }
+    .govuk-pagination__icon--prev {
+        margin-right: 8px;
+    }
+    .govuk-pagination__icon--next {
+        margin-left: 8px;
     }
 }
 
