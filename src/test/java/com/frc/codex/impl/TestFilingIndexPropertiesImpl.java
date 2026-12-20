@@ -151,11 +151,11 @@ public class TestFilingIndexPropertiesImpl implements FilingIndexProperties {
 	}
 
 	public int searchMaximumPages() {
-		return 10;
+		return 0;
 	}
 
 	public int searchPageSize() {
-		return 10;
+		return 25;
 	}
 
 	public String sqsJobsQueueName() {

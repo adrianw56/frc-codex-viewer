@@ -19,7 +19,10 @@ public class SearchFilingsResult {
 		this.pageSize = b.pageSize;
 		this.totalFilings = b.totalFilings;
 
-		this.lastPageNumber = (int) Math.min(maximumPageNumber, totalFilings / pageSize + 1);
+		long calculatedLastPage = totalFilings == 0 ? 1 : (totalFilings + pageSize - 1) / pageSize;
+		this.lastPageNumber = maximumPageNumber > 0
+				? (int) Math.min(maximumPageNumber, calculatedLastPage)
+				: (int) calculatedLastPage;
 	}
 
 	public List<Filing> getFilings() {
@@ -55,7 +58,7 @@ public class SearchFilingsResult {
 	}
 
 	public boolean isMaximumResultsReturned() {
-		return totalFilings >= (long) maximumPageNumber * pageSize;
+		return maximumPageNumber > 0 && totalFilings >= (long) maximumPageNumber * pageSize;
 	}
 
 	public static Builder builder() {

@@ -170,9 +170,11 @@ public class HomeController {
 		);
 		searchFilingsRequest.setStatus(null);
 		searchFilingsRequest.setPageSize(this.searchPageSize);
-		searchFilingsRequest.setPageNumber(
-				Math.max(1, Math.min(searchFilingsRequest.getPageNumber(), this.searchMaximumPages))
-		);
+		int clampedPageNumber = Math.max(1, searchFilingsRequest.getPageNumber());
+		if (this.searchMaximumPages > 0) {
+			clampedPageNumber = Math.min(clampedPageNumber, this.searchMaximumPages);
+		}
+		searchFilingsRequest.setPageNumber(clampedPageNumber);
 		List<Filing> filings;
 		long filingsCount = 0;
 		String message = null;
