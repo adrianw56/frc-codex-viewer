@@ -1,4 +1,18 @@
 {
+  "advancedSearch": {
+    "accountingStandardsApplied": "Accounting Standards Applied",
+    "accountsStatusAuditedOrUnaudited": "Accounts Status (Audited or Unaudited)",
+    "accountsType": "Accounts Type",
+    "dormant": "Dormant",
+    "entityDormant": "Entity Dormant",
+    "header": "Advanced search",
+    "legalFormEntity": "Legal Form Entity",
+    "notDormant": "Not dormant",
+    "selectAll": "Select all",
+    "selectNone": "Select none",
+    "unknown": "Unknown",
+    "warning": "Not all filings include the required information for these fields. Filings missing a value can be matched using the \"Unknown\" option."
+  },
   "companiesHouseSearchPage": "Chwilio Cofrestrfa'r Cwmnïau",
   "dateFiled": {
     "day": "Dydd",
@@ -19,11 +33,17 @@
     "header": "Cofrestrfa"
   },
   "results": {
+    "accountingStandardsApplied": "Accounting Standards: ",
+    "accountingStandardsAppliedTooltip": "The accounting standards applied in preparing the report. This information may not be available for all entities.",
+    "accountsStatusAuditedOrUnaudited": "Audit Status: ",
+    "accountsStatusAuditedOrUnauditedTooltip": "Whether the accounts were audited or audit-exempt. This information may not be available for all entities.",
+    "accountsType": "Accounts Type: ",
+    "accountsTypeTooltip": "The type of accounts filed, such as full, filleted, or abridged. This information may not be available for all entities.",
     "companyNo": "Rhif Cwmni",
     "dateFiled": "Ffeilio:",
     "dateFiledTooltip": "Y dyddiad y cafodd yr adroddiad ei ffeilio gyda Chofrestrfa Tŷ’r Cwmnïau neu’r FCA.",
     "documentDate": "Dyddiad y Ddogfen: ",
-    "documentDateTooltip": "Dyma'r dyddiad sy'n gysylltiedig â'r ddogfen. Sylwch efallai na fydd y dyddiad hwn yn cael ei ddangos ar y dudalen hon ar gyfer rhai ffeiliau nad ydynt yn cael eu prosesu eto gan y Gwyliwr iXBRL DU.",
+    "documentDateTooltip": "This is the date associated with the document, typically the balance sheet date. This information may not be available for all entities.",
     "downloads": {
       "csv": {
         "description": "Ffeithiau XBRL fel ffeiliau CSV mewn pecyn adroddiad sip.",
@@ -41,7 +61,11 @@
       "learnMore": "Dysgwch fwy.",
       "openViewer": "Gwyliwr Agored"
     },
+    "entityDormant": "Entity Dormant: ",
+    "entityDormantTooltip": "Whether the entity is reported as dormant in the filing. This information may not be available for all entities.",
     "header": "Canlyniadau",
+    "legalFormEntity": "Legal Form: ",
+    "legalFormEntityTooltip": "The legal form of the entity, such as Ltd, PLC, or LLP. This information may not be available for all entities.",
     "next": "Nesaf",
     "previous": "Blaenorol",
     "registry": "Cofrestrfa: ",

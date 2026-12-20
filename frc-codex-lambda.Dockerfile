@@ -9,6 +9,10 @@ COPY requirements.txt ${LAMBDA_TASK_ROOT}
 # Install the specified packages
 RUN pip install -r requirements.txt
 
+# Pre-seed HTTP cache with Arelle's bundled XBRL schemas so rebuilds don't hammer www.xbrl.org
+RUN python3 -c "import arelle, os, shutil; src = os.path.join(os.path.dirname(arelle.__file__), 'resources', 'cache'); shutil.copytree(src, '/tmp/_HTTP_CACHE', dirs_exist_ok=True)" \
+    && chown -R nobody:nobody /tmp/_HTTP_CACHE
+
 # Copy function code
 COPY processor ${LAMBDA_TASK_ROOT}/processor
 COPY lambda_function.py ${LAMBDA_TASK_ROOT}

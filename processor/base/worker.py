@@ -15,6 +15,11 @@ class WorkerResult:
     company_name: str | None = None
     company_number: str | None = None
     document_date: datetime.datetime | None = None
+    entity_dormant: bool | None = None
+    accounting_standards_applied: str | None = None
+    accounts_status_audited_or_unaudited: str | None = None
+    accounts_type: str | None = None
+    legal_form_entity: str | None = None
     viewer_entrypoint: str = ""
     oim_directory: str | None = None
     filename: str = ""

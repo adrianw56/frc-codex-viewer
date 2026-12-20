@@ -15,8 +15,10 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.TimeZone;
 import java.util.UUID;
 
@@ -35,8 +37,10 @@ import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.GenerationVersioning;
+import com.frc.codex.model.IndexedFieldStats;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.RegistryCode;
+import com.frc.codex.model.SearchFieldKey;
 import com.frc.codex.model.SearchFilingsRequest;
 import com.frc.codex.model.StreamEvent;
 import com.frc.codex.model.StreamEventsStats;
@@ -80,6 +84,11 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 					"company_name = COALESCE(company_name, ?), " +
 					"company_number = COALESCE(company_number, ?), " +
 					"document_date = COALESCE(document_date, ?), " +
+					"entity_dormant = ?, " +
+					"accounting_standards_applied = ?, " +
+					"accounts_status_audited_or_unaudited = ?, " +
+					"accounts_type = ?, " +
+					"legal_form_entity = ?, " +
 					"download_time = ?, " +
 					"upload_time = ?, " +
 					"worker_time = ?, " +
@@ -105,6 +114,15 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			statement.setString(++i, filingResultRequest.getCompanyName());
 			statement.setString(++i, filingResultRequest.getCompanyNumber());
 			statement.setTimestamp(++i, getTimestamp(filingResultRequest.getDocumentDate()), TIMEZONE_UTC);
+			if (filingResultRequest.getEntityDormant() == null) {
+				statement.setNull(++i, java.sql.Types.BOOLEAN);
+			} else {
+				statement.setBoolean(++i, filingResultRequest.getEntityDormant());
+			}
+			setNullableString(statement, ++i, filingResultRequest.getAccountingStandardsApplied());
+			setNullableString(statement, ++i, filingResultRequest.getAccountsStatusAuditedOrUnaudited());
+			setNullableString(statement, ++i, filingResultRequest.getAccountsType());
+			setNullableString(statement, ++i, filingResultRequest.getLegalFormEntity());
 			statement.setDouble(++i, filingResultRequest.getDownloadTime());
 			statement.setDouble(++i, filingResultRequest.getUploadTime());
 			statement.setDouble(++i, filingResultRequest.getWorkerTime());
@@ -680,6 +698,11 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 					.documentDate(getLocalDateTime(
 							resultSet.getTimestamp("document_date", TIMEZONE_UTC)
 					))
+					.entityDormant(getNullableBoolean(resultSet, "entity_dormant"))
+					.accountingStandardsApplied(resultSet.getString("accounting_standards_applied"))
+					.accountsStatusAuditedOrUnaudited(resultSet.getString("accounts_status_audited_or_unaudited"))
+					.accountsType(resultSet.getString("accounts_type"))
+					.legalFormEntity(resultSet.getString("legal_form_entity"))
 					.resultTimestamp(resultSet.getTimestamp("result_timestamp"))
 					.streamTimepoint(resultSet.getLong("stream_timepoint"))
 					.oimDirectory(resultSet.getString("oim_directory"))
@@ -745,6 +768,19 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		}
 	}
 
+	private void setNullableString(PreparedStatement statement, int index, String value) throws SQLException {
+		if (value == null || value.isEmpty()) {
+			statement.setNull(index, java.sql.Types.VARCHAR);
+		} else {
+			statement.setString(index, value);
+		}
+	}
+
+	private Boolean getNullableBoolean(ResultSet resultSet, String columnName) throws SQLException {
+		boolean value = resultSet.getBoolean(columnName);
+		return resultSet.wasNull() ? null : value;
+	}
+
 	public void resetFiling(UUID filingId) {
 		try (Connection connection = getInitializedConnection(false)) {
 			String sql = "UPDATE filings SET " +
@@ -756,6 +792,121 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			int affectedRows = statement.executeUpdate();
 			if (affectedRows == 0) {
 				throw new SQLException("Resetting filing failed, no rows affected.");
+			}
+			connection.commit();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public int resetAllFilings() {
+		try (Connection connection = getInitializedConnection(false)) {
+			String sql = "UPDATE filings SET " +
+					"status = 'pending', error = NULL, logs = NULL, " +
+					"stub_viewer_url = NULL, oim_directory = NULL " +
+					"WHERE status != ?";
+			PreparedStatement statement = connection.prepareStatement(sql);
+			statement.setString(1, FilingStatus.DELETED.toString());
+			int affectedRows = statement.executeUpdate();
+			connection.commit();
+			return affectedRows;
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public List<IndexedFieldStats> getIndexedFieldStats() {
+		try (Connection connection = getInitializedConnection(true)) {
+			String sql = "SELECT " +
+					"COUNT(*) AS total_count, " +
+					"COUNT(filing_date) AS filing_date_count, " +
+					"COUNT(document_date) AS document_date_count, " +
+					"COUNT(entity_dormant) AS entity_dormant_count, " +
+					"COUNT(NULLIF(accounting_standards_applied, '')) AS accounting_standards_applied_count, " +
+					"COUNT(NULLIF(accounts_status_audited_or_unaudited, '')) AS accounts_status_audited_or_unaudited_count, " +
+					"COUNT(NULLIF(accounts_type, '')) AS accounts_type_count, " +
+					"COUNT(NULLIF(legal_form_entity, '')) AS legal_form_entity_count " +
+					"FROM filings WHERE status != ?";
+			PreparedStatement statement = connection.prepareStatement(sql);
+			statement.setString(1, FilingStatus.DELETED.toString());
+			ResultSet resultSet = statement.executeQuery();
+			if (!resultSet.next()) {
+				return List.of();
+			}
+			long total = resultSet.getLong("total_count");
+			List<IndexedFieldStats> stats = new ArrayList<>();
+			stats.add(new IndexedFieldStats("filingDate", "Filing Date", resultSet.getLong("filing_date_count"), total));
+			for (SearchFieldKey field : SearchFieldKey.values()) {
+				long populated = resultSet.getLong(field.getColumnName() + "_count");
+				stats.add(new IndexedFieldStats(field.getKey(), field.getLabel(), populated, total));
+			}
+			return stats;
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public Map<String, List<String>> getDistinctIndexedFieldValues() {
+		Map<String, List<String>> valuesMap = new LinkedHashMap<>();
+		try (Connection connection = getInitializedConnection(true)) {
+			for (SearchFieldKey field : SearchFieldKey.values()) {
+				if (!field.isTextFacet()) {
+					continue;
+				}
+				String column = field.getColumnName();
+				String sql = "SELECT DISTINCT " + column + " FROM filings " +
+						"WHERE status != ? AND " + column + " IS NOT NULL AND " + column + " <> '' " +
+						"ORDER BY " + column + " ASC";
+				List<String> values = new ArrayList<>();
+				try (PreparedStatement statement = connection.prepareStatement(sql)) {
+					statement.setString(1, FilingStatus.DELETED.toString());
+					try (ResultSet resultSet = statement.executeQuery()) {
+						while (resultSet.next()) {
+							values.add(resultSet.getString(1));
+						}
+					}
+				}
+				valuesMap.put(field.getKey(), values);
+			}
+			return valuesMap;
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public Map<String, Boolean> getSearchFieldSettings() {
+		Map<String, Boolean> settings = new LinkedHashMap<>();
+		for (SearchFieldKey field : SearchFieldKey.values()) {
+			settings.put(field.getKey(), Boolean.TRUE);
+		}
+		try (Connection connection = getInitializedConnection(true)) {
+			String sql = "SELECT field_key, enabled FROM search_field_settings";
+			try (PreparedStatement statement = connection.prepareStatement(sql);
+					ResultSet resultSet = statement.executeQuery()) {
+				while (resultSet.next()) {
+					String key = resultSet.getString("field_key");
+					if (settings.containsKey(key)) {
+						settings.put(key, resultSet.getBoolean("enabled"));
+					}
+				}
+			}
+			return settings;
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public void updateSearchFieldSettings(Map<String, Boolean> settings) {
+		try (Connection connection = getInitializedConnection(false)) {
+			String sql = "INSERT INTO search_field_settings (field_key, enabled) VALUES (?, ?) " +
+					"ON CONFLICT (field_key) DO UPDATE SET enabled = EXCLUDED.enabled";
+			try (PreparedStatement statement = connection.prepareStatement(sql)) {
+				for (SearchFieldKey field : SearchFieldKey.values()) {
+					statement.setString(1, field.getKey());
+					statement.setBoolean(2, Boolean.TRUE.equals(settings.get(field.getKey())));
+					statement.addBatch();
+				}
+				statement.executeBatch();
 			}
 			connection.commit();
 		} catch (SQLException e) {
@@ -842,21 +993,44 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			conditions.add("company_number = ?");
 			parameters.add(companyNumber);
 		}
-		if (searchFilingsRequest.getMinDocumentDate() != null) {
-			conditions.add("document_date >= ?");
-			parameters.add(searchFilingsRequest.getMinDocumentDate());
+		Map<String, Boolean> enabledSettings = getSearchFieldSettings();
+		if (Boolean.TRUE.equals(enabledSettings.get(SearchFieldKey.DOCUMENT_DATE.getKey()))) {
+			if (searchFilingsRequest.getMinDocumentDate() != null) {
+				conditions.add("document_date >= ?");
+				parameters.add(searchFilingsRequest.getMinDocumentDate());
+			}
+			if (searchFilingsRequest.getMaxDocumentDate() != null) {
+				conditions.add("document_date <= ?");
+				parameters.add(searchFilingsRequest.getMaxDocumentDate());
+			}
 		}
 		if (searchFilingsRequest.getMinFilingDate() != null) {
 			conditions.add("filing_date >= ?");
 			parameters.add(searchFilingsRequest.getMinFilingDate());
 		}
-		if (searchFilingsRequest.getMaxDocumentDate() != null) {
-			conditions.add("document_date <= ?");
-			parameters.add(searchFilingsRequest.getMaxDocumentDate());
-		}
 		if (searchFilingsRequest.getMaxFilingDate() != null) {
 			conditions.add("filing_date <= ?");
 			parameters.add(searchFilingsRequest.getMaxFilingDate());
+		}
+		if (Boolean.TRUE.equals(enabledSettings.get(SearchFieldKey.ENTITY_DORMANT.getKey()))
+				&& searchFilingsRequest.isEntityDormantFilter()) {
+			addDormantCondition(searchFilingsRequest.getEntityDormant(), conditions);
+		}
+		if (Boolean.TRUE.equals(enabledSettings.get(SearchFieldKey.ACCOUNTING_STANDARDS_APPLIED.getKey()))
+				&& searchFilingsRequest.isAccountingStandardsAppliedFilter()) {
+			addTextFacetCondition(SearchFieldKey.ACCOUNTING_STANDARDS_APPLIED, searchFilingsRequest.getAccountingStandardsApplied(), conditions, parameters);
+		}
+		if (Boolean.TRUE.equals(enabledSettings.get(SearchFieldKey.ACCOUNTS_STATUS_AUDITED_OR_UNAUDITED.getKey()))
+				&& searchFilingsRequest.isAccountsStatusAuditedOrUnauditedFilter()) {
+			addTextFacetCondition(SearchFieldKey.ACCOUNTS_STATUS_AUDITED_OR_UNAUDITED, searchFilingsRequest.getAccountsStatusAuditedOrUnaudited(), conditions, parameters);
+		}
+		if (Boolean.TRUE.equals(enabledSettings.get(SearchFieldKey.ACCOUNTS_TYPE.getKey()))
+				&& searchFilingsRequest.isAccountsTypeFilter()) {
+			addTextFacetCondition(SearchFieldKey.ACCOUNTS_TYPE, searchFilingsRequest.getAccountsType(), conditions, parameters);
+		}
+		if (Boolean.TRUE.equals(enabledSettings.get(SearchFieldKey.LEGAL_FORM_ENTITY.getKey()))
+				&& searchFilingsRequest.isLegalFormEntityFilter()) {
+			addTextFacetCondition(SearchFieldKey.LEGAL_FORM_ENTITY, searchFilingsRequest.getLegalFormEntity(), conditions, parameters);
 		}
 		if (!StringUtils.isEmpty(searchFilingsRequest.getStatus())) {
 			conditions.add("status = ?");
@@ -902,6 +1076,86 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			statement.setObject(i + 1, parameters.get(i));
 		}
 		return statement;
+	}
+
+	private void addDormantCondition(List<String> selectedValues, List<String> conditions) {
+		if (selectedValues == null || selectedValues.isEmpty()) {
+			conditions.add("1 = 0");
+			return;
+		}
+		boolean includeTrue = selectedValues.contains(SearchFilingsRequest.DORMANT_TRUE);
+		boolean includeFalse = selectedValues.contains(SearchFilingsRequest.DORMANT_FALSE);
+		boolean includeUnknown = selectedValues.contains(SearchFilingsRequest.DORMANT_UNKNOWN);
+		if (includeTrue && includeFalse && includeUnknown) {
+			return;
+		}
+		List<String> clauses = new ArrayList<>();
+		if (includeTrue) {
+			clauses.add("entity_dormant = TRUE");
+		}
+		if (includeFalse) {
+			clauses.add("entity_dormant = FALSE");
+		}
+		if (includeUnknown) {
+			clauses.add("entity_dormant IS NULL");
+		}
+		if (clauses.isEmpty()) {
+			conditions.add("1 = 0");
+		} else {
+			conditions.add("(" + String.join(" OR ", clauses) + ")");
+		}
+	}
+
+	private void addTextFacetCondition(
+			SearchFieldKey field,
+			List<String> selectedValues,
+			List<String> conditions,
+			List<Object> parameters
+	) {
+		if (selectedValues == null || selectedValues.isEmpty()) {
+			conditions.add("1 = 0");
+			return;
+		}
+		String columnName = field.getColumnName();
+		List<String> standardValues = field.getStandardValues();
+		boolean includeUnknown = false;
+		boolean includeOther = false;
+		List<String> exactValues = new ArrayList<>();
+		for (String value : selectedValues) {
+			if (SearchFilingsRequest.UNKNOWN_VALUE.equals(value)) {
+				includeUnknown = true;
+			} else if (SearchFilingsRequest.OTHER_VALUE.equals(value)) {
+				includeOther = true;
+			} else if (value != null && !value.isEmpty()) {
+				exactValues.add(value);
+			}
+		}
+		if (includeUnknown && includeOther && exactValues.containsAll(standardValues)) {
+			return;
+		}
+		List<String> clauses = new ArrayList<>();
+		if (!exactValues.isEmpty()) {
+			String placeholders = String.join(", ", exactValues.stream().map(v -> "?").toList());
+			clauses.add(columnName + " IN (" + placeholders + ")");
+			parameters.addAll(exactValues);
+		}
+		if (includeOther) {
+			if (standardValues.isEmpty()) {
+				clauses.add("(" + columnName + " IS NOT NULL AND " + columnName + " <> '')");
+			} else {
+				String placeholders = String.join(", ", standardValues.stream().map(v -> "?").toList());
+				clauses.add("(" + columnName + " IS NOT NULL AND " + columnName + " <> '' AND " + columnName + " NOT IN (" + placeholders + "))");
+				parameters.addAll(standardValues);
+			}
+		}
+		if (includeUnknown) {
+			clauses.add("(" + columnName + " IS NULL OR " + columnName + " = '')");
+		}
+		if (clauses.isEmpty()) {
+			conditions.add("1 = 0");
+		} else {
+			conditions.add("(" + String.join(" OR ", clauses) + ")");
+		}
 	}
 
 	public List<Filing> searchFilings(SearchFilingsRequest searchFilingsRequest) {

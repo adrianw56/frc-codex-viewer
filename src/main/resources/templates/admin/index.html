@@ -6,6 +6,50 @@
 <div class="admin-container">
     <h1><a href="/" data-i18n="admin:home">Admin</a></h1>
     <a href="/admin/logout" data-i18n="admin:index.logout">Log Out</a>
+    <p th:if="${adminMessage != null}" style="padding: 0.75rem 1rem; border-left: 4px solid #00703c; background: #f3f2f1; font-weight: bold;" th:text="${adminMessage}"></p>
+    <div class="admin-container">
+        <h2 data-i18n="admin:index.indexedFields.header">Indexed Fields Coverage</h2>
+        <p><span data-i18n="admin:index.indexedFields.totalFilings">Total non-deleted filings:</span> <strong th:text="${totalIndexedFilings}">0</strong></p>
+        <table>
+            <thead>
+            <tr>
+                <th data-i18n="admin:index.indexedFields.field">Field</th>
+                <th data-i18n="admin:index.indexedFields.populated">Populated</th>
+                <th data-i18n="admin:index.indexedFields.blank">Blank</th>
+                <th data-i18n="admin:index.indexedFields.coverage">Coverage</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="stat : ${indexedFieldStats}">
+                <td th:text="${stat.label()}">Field</td>
+                <td th:text="${#numbers.formatInteger(stat.populatedCount(), 1, 'COMMA')}">0</td>
+                <td th:text="${#numbers.formatInteger(stat.blankCount(), 1, 'COMMA')}">0</td>
+                <td>
+                    <span th:text="${stat.formattedPercentPopulated()}">0.0%</span>
+                    <div style="display:inline-block; width: 120px; height: 10px; background: #dee0e2; margin-left: 8px; vertical-align: middle;">
+                        <div th:style="|width: ${stat.percentPopulated()}%; height: 100%; background: #00703c;|"></div>
+                    </div>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="admin-container">
+        <h2 data-i18n="admin:index.searchSettings.header">Frontend Search Fields</h2>
+        <p data-i18n="admin:index.searchSettings.description">Toggle which fields appear inside the Advanced search block on the frontend. If all fields are disabled, the Advanced search block is hidden.</p>
+        <form method="post" action="/admin/search-settings">
+            <ul style="list-style: none; padding-left: 0;">
+                <li th:each="field : ${searchFields}" style="margin-bottom: 0.5rem;">
+                    <label>
+                        <input type="checkbox" name="enabledFields" th:value="${field.key}"
+                               th:checked="${searchFieldSettings[field.key]}">
+                        <span th:text="${field.label}"></span>
+                    </label>
+                </li>
+            </ul>
+            <button type="submit" data-i18n="admin:index.searchSettings.save">Save Search Settings</button>
+        </form>
+    </div>
     <div class="admin-container">
         <h2 data-i18n="admin:index.tests.header">Tests</h2>
         <ul>
@@ -63,6 +107,12 @@
             <h4 data-i18n="admin:index.tools.reset.header">Reset Filing</h4>
             <input type="text" name="filingId" placeholder="Filing ID" data-i18n="admin:index.tools.reset.placeholder">
             <button type="submit" data-i18n="admin:index.tools.reset.button">Reset</button>
+        </form>
+        <form class="admin-container" method="post" action="/admin/filing/reset-all"
+              onsubmit="return confirm('Reset all non-deleted filings to pending so they will be reimported?');">
+            <h4 data-i18n="admin:index.tools.resetAll.header">Reimport All Filings</h4>
+            <p data-i18n="admin:index.tools.resetAll.description">Resets all non-deleted filings to pending so the processor re-extracts all indexed fields.</p>
+            <button type="submit" data-i18n="admin:index.tools.resetAll.button">Reimport All</button>
         </form>
     </div>
 </div>

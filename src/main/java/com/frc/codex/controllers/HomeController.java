@@ -2,6 +2,8 @@ package com.frc.codex.controllers;
 
 import java.time.DateTimeException;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -17,6 +19,8 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.servlet.ModelAndView;
 
+import com.frc.codex.model.SearchFieldKey;
+import com.frc.codex.model.SearchFieldOption;
 import com.frc.codex.model.SearchFilingsResult;
 import com.frc.codex.properties.FilingIndexProperties;
 import com.frc.codex.database.DatabaseManager;
@@ -108,10 +112,62 @@ public class HomeController {
 			HttpServletRequest request
 	) throws Exception {
 		ModelAndView model = new ModelAndView("index");
-		model.addObject("minDocumentDateError", getDateValidation(searchFilingsRequest::getMinDocumentDate));
+		Map<String, Boolean> searchFieldSettings = databaseManager.getSearchFieldSettings();
+		Map<String, List<String>> distinctFieldValues = databaseManager.getDistinctIndexedFieldValues();
+		boolean anyAdvancedSearchEnabled = searchFieldSettings.values().stream().anyMatch(Boolean.TRUE::equals);
+
+		boolean documentDateEnabled = Boolean.TRUE.equals(searchFieldSettings.get(SearchFieldKey.DOCUMENT_DATE.getKey()));
+		if (documentDateEnabled) {
+			model.addObject("minDocumentDateError", getDateValidation(searchFilingsRequest::getMinDocumentDate));
+			model.addObject("maxDocumentDateError", getDateValidation(searchFilingsRequest::getMaxDocumentDate));
+		}
 		model.addObject("minFilingDateError", getDateValidation(searchFilingsRequest::getMinFilingDate));
-		model.addObject("maxDocumentDateError", getDateValidation(searchFilingsRequest::getMaxDocumentDate));
 		model.addObject("maxFilingDateError", getDateValidation(searchFilingsRequest::getMaxFilingDate));
+
+		Map<String, List<SearchFieldOption>> fieldOptions = new LinkedHashMap<>();
+		for (SearchFieldKey field : SearchFieldKey.values()) {
+			if (field == SearchFieldKey.DOCUMENT_DATE) {
+				continue;
+			}
+			fieldOptions.put(field.getKey(), field.buildOptions(distinctFieldValues.getOrDefault(field.getKey(), List.of())));
+		}
+
+		List<String> allDormantOptions = optionValues(fieldOptions, SearchFieldKey.ENTITY_DORMANT);
+		if (!searchFilingsRequest.isEntityDormantFilter()) {
+			searchFilingsRequest.setEntityDormant(allDormantOptions);
+		}
+		List<String> standardsOptions = optionValues(fieldOptions, SearchFieldKey.ACCOUNTING_STANDARDS_APPLIED);
+		if (!searchFilingsRequest.isAccountingStandardsAppliedFilter()) {
+			searchFilingsRequest.setAccountingStandardsApplied(standardsOptions);
+		}
+		List<String> auditOptions = optionValues(fieldOptions, SearchFieldKey.ACCOUNTS_STATUS_AUDITED_OR_UNAUDITED);
+		if (!searchFilingsRequest.isAccountsStatusAuditedOrUnauditedFilter()) {
+			searchFilingsRequest.setAccountsStatusAuditedOrUnaudited(auditOptions);
+		}
+		List<String> accountsTypeOptions = optionValues(fieldOptions, SearchFieldKey.ACCOUNTS_TYPE);
+		if (!searchFilingsRequest.isAccountsTypeFilter()) {
+			searchFilingsRequest.setAccountsType(accountsTypeOptions);
+		}
+		List<String> legalFormOptions = optionValues(fieldOptions, SearchFieldKey.LEGAL_FORM_ENTITY);
+		if (!searchFilingsRequest.isLegalFormEntityFilter()) {
+			searchFilingsRequest.setLegalFormEntity(legalFormOptions);
+		}
+
+		boolean advancedSearchOpen = anyAdvancedSearchEnabled && (
+				(documentDateEnabled && (
+						searchFilingsRequest.getMinDocumentDateYear() != null
+								|| searchFilingsRequest.getMinDocumentDateMonth() != null
+								|| searchFilingsRequest.getMinDocumentDateDay() != null
+								|| searchFilingsRequest.getMaxDocumentDateYear() != null
+								|| searchFilingsRequest.getMaxDocumentDateMonth() != null
+								|| searchFilingsRequest.getMaxDocumentDateDay() != null
+				))
+				|| isNarrowed(searchFieldSettings, SearchFieldKey.ENTITY_DORMANT, searchFilingsRequest.isEntityDormantFilter(), searchFilingsRequest.getEntityDormant(), allDormantOptions)
+				|| isNarrowed(searchFieldSettings, SearchFieldKey.ACCOUNTING_STANDARDS_APPLIED, searchFilingsRequest.isAccountingStandardsAppliedFilter(), searchFilingsRequest.getAccountingStandardsApplied(), standardsOptions)
+				|| isNarrowed(searchFieldSettings, SearchFieldKey.ACCOUNTS_STATUS_AUDITED_OR_UNAUDITED, searchFilingsRequest.isAccountsStatusAuditedOrUnauditedFilter(), searchFilingsRequest.getAccountsStatusAuditedOrUnaudited(), auditOptions)
+				|| isNarrowed(searchFieldSettings, SearchFieldKey.ACCOUNTS_TYPE, searchFilingsRequest.isAccountsTypeFilter(), searchFilingsRequest.getAccountsType(), accountsTypeOptions)
+				|| isNarrowed(searchFieldSettings, SearchFieldKey.LEGAL_FORM_ENTITY, searchFilingsRequest.isLegalFormEntityFilter(), searchFilingsRequest.getLegalFormEntity(), legalFormOptions)
+		);
 		searchFilingsRequest.setStatus(null);
 		searchFilingsRequest.setPageSize(this.searchPageSize);
 		searchFilingsRequest.setPageNumber(
@@ -154,7 +210,37 @@ public class HomeController {
 		model.addObject("pageLinks", pageLinks);
 		model.addObject("searchFilingsRequest", searchFilingsRequest);
 		model.addObject("searchFilingsResult", searchFilingsResult);
+		model.addObject("searchFieldSettings", searchFieldSettings);
+		model.addObject("anyAdvancedSearchEnabled", anyAdvancedSearchEnabled);
+		model.addObject("advancedSearchOpen", advancedSearchOpen);
+		model.addObject("distinctFieldValues", distinctFieldValues);
+		model.addObject("fieldOptions", fieldOptions);
 		return model;
+	}
+
+	private List<String> optionValues(Map<String, List<SearchFieldOption>> fieldOptions, SearchFieldKey key) {
+		List<SearchFieldOption> options = fieldOptions.getOrDefault(key.getKey(), List.of());
+		List<String> values = new ArrayList<>(options.size());
+		for (SearchFieldOption option : options) {
+			values.add(option.value());
+		}
+		return values;
+	}
+
+	private boolean isNarrowed(
+			Map<String, Boolean> settings,
+			SearchFieldKey key,
+			boolean filterApplied,
+			List<String> selected,
+			List<String> allOptions
+	) {
+		if (!Boolean.TRUE.equals(settings.get(key.getKey())) || !filterApplied) {
+			return false;
+		}
+		if (selected == null) {
+			return true;
+		}
+		return selected.size() < allOptions.size();
 	}
 
 	@GetMapping("/help")

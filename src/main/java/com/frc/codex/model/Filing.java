@@ -25,6 +25,11 @@ public class Filing {
 	private final LocalDateTime filingDate;
 	private final String format;
 	private final LocalDateTime documentDate;
+	private final Boolean entityDormant;
+	private final String accountingStandardsApplied;
+	private final String accountsStatusAuditedOrUnaudited;
+	private final String accountsType;
+	private final String legalFormEntity;
 	private final Timestamp resultTimestamp;
 	private final Long streamTimepoint;
 	private final String error;
@@ -48,6 +53,11 @@ public class Filing {
 		this.filingDate = b.filingDate;
 		this.format = b.format;
 		this.documentDate = b.documentDate;
+		this.entityDormant = b.entityDormant;
+		this.accountingStandardsApplied = b.accountingStandardsApplied;
+		this.accountsStatusAuditedOrUnaudited = b.accountsStatusAuditedOrUnaudited;
+		this.accountsType = b.accountsType;
+		this.legalFormEntity = b.legalFormEntity;
 		this.resultTimestamp = b.resultTimestamp;
 		this.streamTimepoint = b.streamTimepoint;
 		this.error = b.error;
@@ -69,6 +79,29 @@ public class Filing {
 			return "";
 		}
 		return DISPLAY_DATE_FORMAT.format(filingDate);
+	}
+
+	public String displayEntityDormant() {
+		if (entityDormant == null) {
+			return "";
+		}
+		return entityDormant ? "Dormant" : "Not dormant";
+	}
+
+	public String displayAccountingStandardsApplied() {
+		return SearchFieldKey.ACCOUNTING_STANDARDS_APPLIED.displayValue(accountingStandardsApplied);
+	}
+
+	public String displayAccountsStatusAuditedOrUnaudited() {
+		return SearchFieldKey.ACCOUNTS_STATUS_AUDITED_OR_UNAUDITED.displayValue(accountsStatusAuditedOrUnaudited);
+	}
+
+	public String displayAccountsType() {
+		return SearchFieldKey.ACCOUNTS_TYPE.displayValue(accountsType);
+	}
+
+	public String displayLegalFormEntity() {
+		return SearchFieldKey.LEGAL_FORM_ENTITY.displayValue(legalFormEntity);
 	}
 
 	public UUID getFilingId() {
@@ -136,6 +169,26 @@ public class Filing {
 
 	public LocalDateTime getDocumentDate() {
 		return documentDate;
+	}
+
+	public Boolean getEntityDormant() {
+		return entityDormant;
+	}
+
+	public String getAccountingStandardsApplied() {
+		return accountingStandardsApplied;
+	}
+
+	public String getAccountsStatusAuditedOrUnaudited() {
+		return accountsStatusAuditedOrUnaudited;
+	}
+
+	public String getAccountsType() {
+		return accountsType;
+	}
+
+	public String getLegalFormEntity() {
+		return legalFormEntity;
 	}
 
 	public Timestamp getResultTimestamp() { return resultTimestamp; }
@@ -211,6 +264,11 @@ public class Filing {
 		private LocalDateTime filingDate;
 		private String format;
 		private LocalDateTime documentDate;
+		private Boolean entityDormant;
+		private String accountingStandardsApplied;
+		private String accountsStatusAuditedOrUnaudited;
+		private String accountsType;
+		private String legalFormEntity;
 		private Timestamp resultTimestamp;
 		private Long streamTimepoint;
 		private String error;
@@ -291,6 +349,31 @@ public class Filing {
 
 		public Builder documentDate(LocalDateTime documentDate) {
 			this.documentDate = documentDate;
+			return this;
+		}
+
+		public Builder entityDormant(Boolean entityDormant) {
+			this.entityDormant = entityDormant;
+			return this;
+		}
+
+		public Builder accountingStandardsApplied(String accountingStandardsApplied) {
+			this.accountingStandardsApplied = accountingStandardsApplied;
+			return this;
+		}
+
+		public Builder accountsStatusAuditedOrUnaudited(String accountsStatusAuditedOrUnaudited) {
+			this.accountsStatusAuditedOrUnaudited = accountsStatusAuditedOrUnaudited;
+			return this;
+		}
+
+		public Builder accountsType(String accountsType) {
+			this.accountsType = accountsType;
+			return this;
+		}
+
+		public Builder legalFormEntity(String legalFormEntity) {
+			this.legalFormEntity = legalFormEntity;
 			return this;
 		}
 

@@ -1,12 +1,21 @@
 package com.frc.codex.model;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.util.List;
 
 import org.thymeleaf.util.StringUtils;
 
 public class SearchFilingsRequest {
+	public static final String UNKNOWN_VALUE = "__unknown__";
+	public static final String OTHER_VALUE = "__other__";
+	public static final String DORMANT_TRUE = "true";
+	public static final String DORMANT_FALSE = "false";
+	public static final String DORMANT_UNKNOWN = "unknown";
+
 	private Boolean admin;
 	private String searchText;
 	private Integer minDocumentDateDay;
@@ -25,6 +34,16 @@ public class SearchFilingsRequest {
 	private int pageSize;
 	private String registryCode;
 	private String status;
+	private List<String> entityDormant;
+	private boolean entityDormantFilter;
+	private List<String> accountingStandardsApplied;
+	private boolean accountingStandardsAppliedFilter;
+	private List<String> accountsStatusAuditedOrUnaudited;
+	private boolean accountsStatusAuditedOrUnauditedFilter;
+	private List<String> accountsType;
+	private boolean accountsTypeFilter;
+	private List<String> legalFormEntity;
+	private boolean legalFormEntityFilter;
 
 	public static LocalDateTime buildDate(Integer day, Integer month, Integer year, boolean end) {
 		if (day == null && month == null && year == null) {
@@ -66,7 +85,17 @@ public class SearchFilingsRequest {
 				buildQuery("maxFilingDateMonth", getMaxFilingDateMonth()) +
 				buildQuery("maxFilingDateYear", getMaxFilingDateYear()) +
 				buildQuery("registryCode", getRegistryCode()) +
-				buildQuery("admin", getAdmin());
+				buildQuery("admin", getAdmin()) +
+				buildBooleanFilterQuery("entityDormantFilter", isEntityDormantFilter()) +
+				buildListQuery("entityDormant", getEntityDormant()) +
+				buildBooleanFilterQuery("accountingStandardsAppliedFilter", isAccountingStandardsAppliedFilter()) +
+				buildListQuery("accountingStandardsApplied", getAccountingStandardsApplied()) +
+				buildBooleanFilterQuery("accountsStatusAuditedOrUnauditedFilter", isAccountsStatusAuditedOrUnauditedFilter()) +
+				buildListQuery("accountsStatusAuditedOrUnaudited", getAccountsStatusAuditedOrUnaudited()) +
+				buildBooleanFilterQuery("accountsTypeFilter", isAccountsTypeFilter()) +
+				buildListQuery("accountsType", getAccountsType()) +
+				buildBooleanFilterQuery("legalFormEntityFilter", isLegalFormEntityFilter()) +
+				buildListQuery("legalFormEntity", getLegalFormEntity());
 		return ("/?" + query);
 	}
 
@@ -75,10 +104,33 @@ public class SearchFilingsRequest {
 	}
 
 	private String buildQuery(String paramName, Object paramValue) {
-		if (paramValue != null && paramValue != "") {
-			return paramName + "=" + paramValue + "&";
+		if (paramValue != null && !paramValue.toString().isEmpty()) {
+			return paramName + "=" + URLEncoder.encode(paramValue.toString(), StandardCharsets.UTF_8) + "&";
 		}
 		return "";
+	}
+
+	private String buildBooleanFilterQuery(String paramName, boolean enabled) {
+		if (enabled) {
+			return paramName + "=true&";
+		}
+		return "";
+	}
+
+	private String buildListQuery(String paramName, List<String> values) {
+		if (values == null || values.isEmpty()) {
+			return "";
+		}
+		StringBuilder sb = new StringBuilder();
+		for (String value : values) {
+			if (value != null) {
+				sb.append(paramName)
+						.append("=")
+						.append(URLEncoder.encode(value, StandardCharsets.UTF_8))
+						.append("&");
+			}
+		}
+		return sb.toString();
 	}
 
 	public Boolean getAdmin() {
@@ -231,5 +283,85 @@ public class SearchFilingsRequest {
 
 	public void setStatus(String status) {
 		this.status = status;
+	}
+
+	public List<String> getEntityDormant() {
+		return entityDormant;
+	}
+
+	public void setEntityDormant(List<String> entityDormant) {
+		this.entityDormant = entityDormant;
+	}
+
+	public boolean isEntityDormantFilter() {
+		return entityDormantFilter;
+	}
+
+	public void setEntityDormantFilter(boolean entityDormantFilter) {
+		this.entityDormantFilter = entityDormantFilter;
+	}
+
+	public List<String> getAccountingStandardsApplied() {
+		return accountingStandardsApplied;
+	}
+
+	public void setAccountingStandardsApplied(List<String> accountingStandardsApplied) {
+		this.accountingStandardsApplied = accountingStandardsApplied;
+	}
+
+	public boolean isAccountingStandardsAppliedFilter() {
+		return accountingStandardsAppliedFilter;
+	}
+
+	public void setAccountingStandardsAppliedFilter(boolean accountingStandardsAppliedFilter) {
+		this.accountingStandardsAppliedFilter = accountingStandardsAppliedFilter;
+	}
+
+	public List<String> getAccountsStatusAuditedOrUnaudited() {
+		return accountsStatusAuditedOrUnaudited;
+	}
+
+	public void setAccountsStatusAuditedOrUnaudited(List<String> accountsStatusAuditedOrUnaudited) {
+		this.accountsStatusAuditedOrUnaudited = accountsStatusAuditedOrUnaudited;
+	}
+
+	public boolean isAccountsStatusAuditedOrUnauditedFilter() {
+		return accountsStatusAuditedOrUnauditedFilter;
+	}
+
+	public void setAccountsStatusAuditedOrUnauditedFilter(boolean accountsStatusAuditedOrUnauditedFilter) {
+		this.accountsStatusAuditedOrUnauditedFilter = accountsStatusAuditedOrUnauditedFilter;
+	}
+
+	public List<String> getAccountsType() {
+		return accountsType;
+	}
+
+	public void setAccountsType(List<String> accountsType) {
+		this.accountsType = accountsType;
+	}
+
+	public boolean isAccountsTypeFilter() {
+		return accountsTypeFilter;
+	}
+
+	public void setAccountsTypeFilter(boolean accountsTypeFilter) {
+		this.accountsTypeFilter = accountsTypeFilter;
+	}
+
+	public List<String> getLegalFormEntity() {
+		return legalFormEntity;
+	}
+
+	public void setLegalFormEntity(List<String> legalFormEntity) {
+		this.legalFormEntity = legalFormEntity;
+	}
+
+	public boolean isLegalFormEntityFilter() {
+		return legalFormEntityFilter;
+	}
+
+	public void setLegalFormEntityFilter(boolean legalFormEntityFilter) {
+		this.legalFormEntityFilter = legalFormEntityFilter;
 	}
 }

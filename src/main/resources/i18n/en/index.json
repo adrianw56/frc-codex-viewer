@@ -1,4 +1,18 @@
 {
+  "advancedSearch": {
+    "accountingStandardsApplied": "Accounting Standards Applied",
+    "accountsStatusAuditedOrUnaudited": "Accounts Status (Audited or Unaudited)",
+    "accountsType": "Accounts Type",
+    "dormant": "Dormant",
+    "entityDormant": "Entity Dormant",
+    "header": "Advanced search",
+    "legalFormEntity": "Legal Form Entity",
+    "notDormant": "Not dormant",
+    "selectAll": "Select all",
+    "selectNone": "Select none",
+    "unknown": "Unknown",
+    "warning": "Not all filings include the required information for these fields. Filings missing a value can be matched using the \"Unknown\" option."
+  },
   "companiesHouseSearchPage": "Companies House Search page",
   "dateFiled": {
     "day": "Day",
@@ -19,11 +33,17 @@
     "header": "Registry"
   },
   "results": {
+    "accountingStandardsApplied": "Accounting Standards: ",
+    "accountingStandardsAppliedTooltip": "The accounting standards applied in preparing the report. This information may not be available for all entities.",
+    "accountsStatusAuditedOrUnaudited": "Audit Status: ",
+    "accountsStatusAuditedOrUnauditedTooltip": "Whether the accounts were audited or audit-exempt. This information may not be available for all entities.",
+    "accountsType": "Accounts Type: ",
+    "accountsTypeTooltip": "The type of accounts filed, such as full, filleted, or abridged. This information may not be available for all entities.",
     "companyNo": "Company No.",
     "dateFiled": "Date Filed: ",
     "dateFiledTooltip": "The date the filing was filed with the Companies House Registry or FCA.",
     "documentDate": "Document Date: ",
-    "documentDateTooltip": "This is the date associated with the document. Please note that this date may not be displayed on this page for some files that are not yet being processed by the UK iXBRL Viewer.",
+    "documentDateTooltip": "This is the date associated with the document, typically the balance sheet date. This information may not be available for all entities.",
     "downloads": {
       "csv": {
         "description": "XBRL facts as CSV files in a zip report package.",
@@ -41,7 +61,11 @@
       "learnMore": "Learn more.",
       "openViewer": "Open Viewer"
     },
+    "entityDormant": "Entity Dormant: ",
+    "entityDormantTooltip": "Whether the entity is reported as dormant in the filing. This information may not be available for all entities.",
     "header": "Results",
+    "legalFormEntity": "Legal Form: ",
+    "legalFormEntityTooltip": "The legal form of the entity, such as Ltd, PLC, or LLP. This information may not be available for all entities.",
     "next": "Next",
     "previous": "Previous",
     "registry": "Registry: ",

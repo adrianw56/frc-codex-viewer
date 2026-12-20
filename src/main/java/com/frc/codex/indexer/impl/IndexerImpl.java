@@ -384,8 +384,11 @@ public class IndexerImpl implements Indexer {
 		if (concurrency < 1) {
 			return;
 		}
-		LOG.info("Starting preprocessing of FCA filings via Lambda.");
-		Queue<Filing> filings = new LinkedList<>(databaseManager.getFilingsByStatus(FilingStatus.PENDING, RegistryCode.FCA));
+		List<Filing> pendingCh = databaseManager.getFilingsByStatus(FilingStatus.PENDING, RegistryCode.COMPANIES_HOUSE);
+		List<Filing> pendingFca = databaseManager.getFilingsByStatus(FilingStatus.PENDING, RegistryCode.FCA);
+		LOG.info("Starting preprocessing of pending filings via Lambda (CH: {}, FCA: {}).", pendingCh.size(), pendingFca.size());
+		Queue<Filing> filings = new LinkedList<>(pendingCh);
+		filings.addAll(pendingFca);
 		@SuppressWarnings("unchecked")
 		CompletableFuture<InvokeResponse>[] futures = new CompletableFuture[concurrency];
 		while (Arrays.stream(futures).anyMatch(Objects::nonNull) || !filings.isEmpty()) {
@@ -397,7 +400,7 @@ public class IndexerImpl implements Indexer {
 						continue; // Nothing new to add, allow other futures to complete.
 					}
 					// Invoke the Lambda function and assign to the future slot.
-					LOG.info("Started preprocessing of FCA filing via Lambda: {}", filing.getFilingId());
+					LOG.info("Started preprocessing of {} filing via Lambda: {}", filing.getRegistryCode(), filing.getFilingId());
 					future = lambdaManager.invokeAsync(new FilingPayload(
 							filing.getFilingId(),
 							filing.getDownloadUrl(),
@@ -418,7 +421,7 @@ public class IndexerImpl implements Indexer {
 					if (result == null) {
 						continue;
 					}
-					LOG.info("Completed preprocessing of FCA filing via Lambda: {}", result.getFilingId());
+					LOG.info("Completed preprocessing of filing via Lambda: {}", result.getFilingId());
 					databaseManager.applyFilingResult(result);
 				}
 			}

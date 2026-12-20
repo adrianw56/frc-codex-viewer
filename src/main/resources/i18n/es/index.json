@@ -1,4 +1,18 @@
 {
+  "advancedSearch": {
+    "accountingStandardsApplied": "Accounting Standards Applied",
+    "accountsStatusAuditedOrUnaudited": "Accounts Status (Audited or Unaudited)",
+    "accountsType": "Accounts Type",
+    "dormant": "Dormant",
+    "entityDormant": "Entity Dormant",
+    "header": "Advanced search",
+    "legalFormEntity": "Legal Form Entity",
+    "notDormant": "Not dormant",
+    "selectAll": "Select all",
+    "selectNone": "Select none",
+    "unknown": "Unknown",
+    "warning": "Not all filings include the required information for these fields. Filings missing a value can be matched using the \"Unknown\" option."
+  },
   "companiesHouseSearchPage": "Búsqueda de Companies House",
   "dateFiled": {
     "day": "Día",
@@ -19,11 +33,17 @@
     "header": "Registro"
   },
   "results": {
+    "accountingStandardsApplied": "Accounting Standards: ",
+    "accountingStandardsAppliedTooltip": "The accounting standards applied in preparing the report. This information may not be available for all entities.",
+    "accountsStatusAuditedOrUnaudited": "Audit Status: ",
+    "accountsStatusAuditedOrUnauditedTooltip": "Whether the accounts were audited or audit-exempt. This information may not be available for all entities.",
+    "accountsType": "Accounts Type: ",
+    "accountsTypeTooltip": "The type of accounts filed, such as full, filleted, or abridged. This information may not be available for all entities.",
     "companyNo": "Número de Empresa",
     "dateFiled": "Archivado",
     "dateFiledTooltip": "La fecha en la que se presentó el informe ante el Registro de Empresas o FCA.",
     "documentDate": "Fecha del Documento: ",
-    "documentDateTooltip": "Esta es la fecha asociada al documento. Tenga en cuenta que es posible que esta fecha no se muestre en esta página para algunos archivos que aún no están siendo procesados por el visor iXBRL del Reino Unido.",
+    "documentDateTooltip": "This is the date associated with the document, typically the balance sheet date. This information may not be available for all entities.",
     "downloads": {
       "csv": {
         "description": "Datos XBRL como archivos CSV en un paquete de informes zip.",
@@ -41,7 +61,11 @@
       "learnMore": "Más información.",
       "openViewer": "Visor Abierto"
     },
+    "entityDormant": "Entity Dormant: ",
+    "entityDormantTooltip": "Whether the entity is reported as dormant in the filing. This information may not be available for all entities.",
     "header": "Resultados",
+    "legalFormEntity": "Legal Form: ",
+    "legalFormEntityTooltip": "The legal form of the entity, such as Ltd, PLC, or LLP. This information may not be available for all entities.",
     "next": "Próximo",
     "previous": "Previo",
     "registry": "Registro: ",

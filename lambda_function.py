@@ -39,4 +39,14 @@ def lambda_handler(event, context):
     }
     if worker_result.document_date is not None:
         result["DocumentDate"] = worker_result.document_date.strftime("%Y-%m-%d")
+    if worker_result.entity_dormant is not None:
+        result["EntityDormantTruefalse"] = worker_result.entity_dormant
+    if worker_result.accounting_standards_applied is not None:
+        result["AccountingStandardsApplied"] = worker_result.accounting_standards_applied
+    if worker_result.accounts_status_audited_or_unaudited is not None:
+        result["AccountsStatusAuditedOrUnaudited"] = worker_result.accounts_status_audited_or_unaudited
+    if worker_result.accounts_type is not None:
+        result["AccountsType"] = worker_result.accounts_type
+    if worker_result.legal_form_entity is not None:
+        result["LegalFormEntity"] = worker_result.legal_form_entity
     return result

@@ -13,6 +13,11 @@ public class FilingResultRequest {
 	private final String companyName;
 	private final String companyNumber;
 	private final LocalDateTime documentDate;
+	private final Boolean entityDormant;
+	private final String accountingStandardsApplied;
+	private final String accountsStatusAuditedOrUnaudited;
+	private final String accountsType;
+	private final String legalFormEntity;
 	private final Double downloadTime;
 	private final String error;
 	private final UUID filingId;
@@ -31,6 +36,11 @@ public class FilingResultRequest {
 		this.companyName = builder.companyName;
 		this.companyNumber = builder.companyNumber;
 		this.documentDate = builder.documentDate;
+		this.entityDormant = builder.entityDormant;
+		this.accountingStandardsApplied = builder.accountingStandardsApplied;
+		this.accountsStatusAuditedOrUnaudited = builder.accountsStatusAuditedOrUnaudited;
+		this.accountsType = builder.accountsType;
+		this.legalFormEntity = builder.legalFormEntity;
 		this.downloadTime = builder.downloadTime;
 		this.error = builder.error;
 		this.filingId = builder.filingId;
@@ -60,6 +70,26 @@ public class FilingResultRequest {
 
 	public LocalDateTime getDocumentDate() {
 		return documentDate;
+	}
+
+	public Boolean getEntityDormant() {
+		return entityDormant;
+	}
+
+	public String getAccountingStandardsApplied() {
+		return accountingStandardsApplied;
+	}
+
+	public String getAccountsStatusAuditedOrUnaudited() {
+		return accountsStatusAuditedOrUnaudited;
+	}
+
+	public String getAccountsType() {
+		return accountsType;
+	}
+
+	public String getLegalFormEntity() {
+		return legalFormEntity;
 	}
 
 	public Double getDownloadTime() {
@@ -122,6 +152,11 @@ public class FilingResultRequest {
 		private String companyName;
 		private String companyNumber;
 		private LocalDateTime documentDate;
+		private Boolean entityDormant;
+		private String accountingStandardsApplied;
+		private String accountsStatusAuditedOrUnaudited;
+		private String accountsType;
+		private String legalFormEntity;
 		private Double downloadTime;
 		private String error;
 		private UUID filingId;
@@ -160,6 +195,31 @@ public class FilingResultRequest {
 			return this;
 		}
 
+		public Builder entityDormant(Boolean entityDormant) {
+			this.entityDormant = entityDormant;
+			return this;
+		}
+
+		public Builder accountingStandardsApplied(String accountingStandardsApplied) {
+			this.accountingStandardsApplied = accountingStandardsApplied;
+			return this;
+		}
+
+		public Builder accountsStatusAuditedOrUnaudited(String accountsStatusAuditedOrUnaudited) {
+			this.accountsStatusAuditedOrUnaudited = accountsStatusAuditedOrUnaudited;
+			return this;
+		}
+
+		public Builder accountsType(String accountsType) {
+			this.accountsType = accountsType;
+			return this;
+		}
+
+		public Builder legalFormEntity(String legalFormEntity) {
+			this.legalFormEntity = legalFormEntity;
+			return this;
+		}
+
 		public Builder error(String error) {
 			this.error = error;
 			return this;
@@ -176,6 +236,36 @@ public class FilingResultRequest {
 
 		private Double getDouble(JsonNode jsonNode, String key) {
 			return jsonNode.has(key) ? jsonNode.get(key).asDouble() : null;
+		}
+
+		private String getNullableString(JsonNode jsonNode, String key) {
+			if (!jsonNode.has(key) || jsonNode.get(key).isNull()) {
+				return null;
+			}
+			String value = jsonNode.get(key).asText(null);
+			if (value == null) {
+				return null;
+			}
+			String trimmed = value.trim();
+			return trimmed.isEmpty() ? null : trimmed;
+		}
+
+		private Boolean getNullableBoolean(JsonNode jsonNode, String key) {
+			if (!jsonNode.has(key) || jsonNode.get(key).isNull()) {
+				return null;
+			}
+			JsonNode node = jsonNode.get(key);
+			if (node.isBoolean()) {
+				return node.asBoolean();
+			}
+			String value = node.asText("").trim().toLowerCase();
+			if ("true".equals(value) || "1".equals(value)) {
+				return Boolean.TRUE;
+			}
+			if ("false".equals(value) || "0".equals(value)) {
+				return Boolean.FALSE;
+			}
+			return null;
 		}
 
 		public Builder json(JsonNode jsonNode) {
@@ -216,6 +306,11 @@ public class FilingResultRequest {
 					.companyName(companyName)
 					.companyNumber(companyNumber)
 					.documentDate(documentDate)
+					.entityDormant(getNullableBoolean(jsonNode, "EntityDormantTruefalse"))
+					.accountingStandardsApplied(getNullableString(jsonNode, "AccountingStandardsApplied"))
+					.accountsStatusAuditedOrUnaudited(getNullableString(jsonNode, "AccountsStatusAuditedOrUnaudited"))
+					.accountsType(getNullableString(jsonNode, "AccountsType"))
+					.legalFormEntity(getNullableString(jsonNode, "LegalFormEntity"))
 					.error(error)
 					.filingId(filingId)
 					.logs(logs)

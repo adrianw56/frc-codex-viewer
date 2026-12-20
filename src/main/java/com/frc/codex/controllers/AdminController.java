@@ -5,7 +5,9 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.thymeleaf.util.StringUtils;
 
 import tools.jackson.core.JacksonException;
@@ -39,7 +42,9 @@ import com.frc.codex.indexer.Indexer;
 import com.frc.codex.indexer.QueueManager;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingStatus;
+import com.frc.codex.model.IndexedFieldStats;
 import com.frc.codex.model.NewFilingRequest;
+import com.frc.codex.model.SearchFieldKey;
 
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -107,7 +112,42 @@ public class AdminController extends BaseController {
 		model.addAttribute("chStreamUrl", properties.companiesHouseStreamApiBaseUrl());
 		model.addAttribute("fcaDataApiBaseUrl", properties.fcaDataApiBaseUrl());
 		model.addAttribute("fcaSearchApiUrl", properties.fcaSearchApiUrl());
+		List<IndexedFieldStats> indexedFieldStats = databaseManager.getIndexedFieldStats();
+		long totalIndexedFilings = indexedFieldStats.isEmpty() ? 0 : indexedFieldStats.get(0).totalCount();
+		model.addAttribute("indexedFieldStats", indexedFieldStats);
+		model.addAttribute("totalIndexedFilings", String.format("%,d", totalIndexedFilings));
+		model.addAttribute("searchFieldSettings", databaseManager.getSearchFieldSettings());
+		model.addAttribute("searchFields", SearchFieldKey.values());
 		return "admin/index";
+	}
+
+	@PostMapping("/admin/search-settings")
+	public Object updateSearchSettings(
+			HttpServletRequest request,
+			@RequestParam(value = "enabledFields", required = false) List<String> enabledFields,
+			RedirectAttributes redirectAttributes
+	) {
+		if (!authenticateAdmin(request)) {
+			return new ResponseEntity<>("Unauthorized", HttpStatus.UNAUTHORIZED);
+		}
+		Set<String> enabledSet = enabledFields == null ? Set.of() : new HashSet<>(enabledFields);
+		Map<String, Boolean> settings = new LinkedHashMap<>();
+		for (SearchFieldKey field : SearchFieldKey.values()) {
+			settings.put(field.getKey(), enabledSet.contains(field.getKey()));
+		}
+		databaseManager.updateSearchFieldSettings(settings);
+		redirectAttributes.addFlashAttribute("adminMessage", "Search field settings updated.");
+		return "redirect:/admin";
+	}
+
+	@PostMapping("/admin/filing/reset-all")
+	public Object resetAllFilings(HttpServletRequest request, RedirectAttributes redirectAttributes) {
+		if (!authenticateAdmin(request)) {
+			return new ResponseEntity<>("Unauthorized", HttpStatus.UNAUTHORIZED);
+		}
+		int count = databaseManager.resetAllFilings();
+		redirectAttributes.addFlashAttribute("adminMessage", String.format("Queued %,d filing(s) for reimport.", count));
+		return "redirect:/admin";
 	}
 
 	@PostMapping("/admin/filing/reset")

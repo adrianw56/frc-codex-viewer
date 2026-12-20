@@ -128,98 +128,6 @@
                     </div>
                 </div>
             </fieldset>
-            <fieldset class="govuk-fieldset">
-                <legend class="govuk-fieldset__legend govuk-fieldset__legend--l">
-                    <h1 class="govuk-fieldset__legend"> <span data-i18n="index:documentDate.header"> Document Date </span>
-                        <span class="index-link">
-                                <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                <span class="index-tooltip index-tooltip-left">
-                                    <span class="original-text" data-i18n="index:results.documentDateTooltip">This is the date associated with the document. Please note that this date may not be displayed on this page for some files that are not yet being processed by the UK iXBRL Viewer.</span>
-                                </span>
-                        </span>
-                    </h1>
-                </legend>
-                <div class="govuk-grid-row">
-                    <div class="govuk-grid-column-one-half">
-                        <div class="govuk-form-group" th:classappend="${minDocumentDateError != null} ? govuk-form-group--error : govuk-form-group--valid">
-                            <fieldset class="govuk-fieldset" role="group" aria-describedby="min-document-date-hint">
-                                <legend class="govuk-visually-hidden" data-i18n="index:dateFiled.from">From</legend>
-                                <div id="min-document-date-hint" class="govuk-hint" data-i18n="index:dateFiled.from">
-                                    From
-                                </div>
-                                <p th:if="${minDocumentDateError != null}" id="min-document-date-error" class="govuk-error-message">
-                                    <span class="govuk-visually-hidden" data-i18n="index:dateFiled.error">Error:</span><span th:text="${minDocumentDateError}"></span>
-                                </p>
-                                <div class="govuk-date-input" id="min-document-date">
-                                    <div class="govuk-date-input__item">
-                                        <div class="govuk-form-group">
-                                            <label class="govuk-label govuk-date-input__label" for="min-document-date-year" data-i18n="index:dateFiled.year">
-                                                Year
-                                            </label>
-                                            <input class="govuk-input govuk-date-input__input govuk-input--width-4" id="min-document-date-year" th:field="*{minDocumentDateYear}" type="text" inputmode="numeric">
-                                        </div>
-                                    </div>
-                                    <div class="govuk-date-input__item">
-                                        <div class="govuk-form-group">
-                                            <label class="govuk-label govuk-date-input__label" for="min-document-date-month" data-i18n="index:dateFiled.month">
-                                                Month
-                                            </label>
-                                            <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="min-document-date-month" th:field="*{minDocumentDateMonth}" type="text" inputmode="numeric">
-                                        </div>
-                                    </div>
-                                    <div class="govuk-date-input__item">
-                                        <div class="govuk-form-group">
-                                            <label class="govuk-label govuk-date-input__label" for="min-document-date-day" data-i18n="index:dateFiled.day">
-                                                Day
-                                            </label>
-                                            <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="min-document-date-day" th:field="*{minDocumentDateDay}" type="text" inputmode="numeric">
-                                        </div>
-                                    </div>
-                                </div>
-                            </fieldset>
-                        </div>
-                    </div>
-                    <div class="govuk-grid-column-one-half">
-                        <div class="govuk-form-group" th:classappend="${maxDocumentDateError != null} ? govuk-form-group--error : govuk-form-group--valid">
-                            <fieldset class="govuk-fieldset" role="group" aria-describedby="max-document-date-hint">
-                                <legend class="govuk-visually-hidden" data-i18n="index:dateFiled.to">To</legend>
-                                <div id="max-document-date-hint" class="govuk-hint" data-i18n="index:dateFiled.to">
-                                    To
-                                </div>
-                                <p th:if="${maxDocumentDateError != null}" id="max-document-date-error" class="govuk-error-message">
-                                    <span class="govuk-visually-hidden" data-i18n="index:dateFiled.error">Error:</span><span th:text="${maxDocumentDateError}"></span>
-                                </p>
-                                <div class="govuk-date-input" id="max-document-date">
-                                    <div class="govuk-date-input__item">
-                                        <div class="govuk-form-group">
-                                            <label class="govuk-label govuk-date-input__label" for="max-document-date-year" data-i18n="index:dateFiled.year">
-                                                Year
-                                            </label>
-                                            <input class="govuk-input govuk-date-input__input govuk-input--width-4" id="max-document-date-year" th:field="*{maxDocumentDateYear}" type="text" inputmode="numeric">
-                                        </div>
-                                    </div>
-                                    <div class="govuk-date-input__item">
-                                        <div class="govuk-form-group">
-                                            <label class="govuk-label govuk-date-input__label" for="max-document-date-month" data-i18n="index:dateFiled.month">
-                                                Month
-                                            </label>
-                                            <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="max-document-date-month" th:field="*{maxDocumentDateMonth}" type="text" inputmode="numeric">
-                                        </div>
-                                    </div>
-                                    <div class="govuk-date-input__item">
-                                        <div class="govuk-form-group">
-                                            <label class="govuk-label govuk-date-input__label" for="max-document-date-day" data-i18n="index:dateFiled.day">
-                                                Day
-                                            </label>
-                                            <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="max-document-date-day" th:field="*{maxDocumentDateDay}" type="text" inputmode="numeric">
-                                        </div>
-                                    </div>
-                                </div>
-                            </fieldset>
-                        </div>
-                    </div>
-                </div>
-            </fieldset>
             <div class="govuk-grid-row">
                 <div class="govuk-grid-column-full">
                     <div class="govuk-form-group">
@@ -239,6 +147,246 @@
                     </div>
                 </div>
             </div>
+            <details th:if="${anyAdvancedSearchEnabled}" class="govuk-details">
+                <summary class="govuk-details__summary">
+                    <span class="govuk-details__summary-text" data-i18n="index:advancedSearch.header">
+                        Advanced search
+                    </span>
+                </summary>
+                <div class="govuk-details__text">
+                    <div class="govuk-inset-text" data-i18n="index:advancedSearch.warning">
+                        Not all filings include the required information for these fields. Filings missing a value can be matched using the "Unknown" option.
+                    </div>
+                    <fieldset th:if="${searchFieldSettings['documentDate']}" class="govuk-fieldset govuk-!-margin-bottom-6">
+                        <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">
+                            <span data-i18n="index:documentDate.header">Document Date</span>
+                            <span class="index-link">
+                                <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
+                                <span class="index-tooltip index-tooltip-left">
+                                    <span class="original-text" data-i18n="index:results.documentDateTooltip">This is the date associated with the document, typically the balance sheet date. This information may not be available for all entities.</span>
+                                </span>
+                            </span>
+                        </legend>
+                        <div class="govuk-grid-row">
+                            <div class="govuk-grid-column-one-half">
+                                <div class="govuk-form-group" th:classappend="${minDocumentDateError != null} ? govuk-form-group--error : govuk-form-group--valid">
+                                    <fieldset class="govuk-fieldset" role="group" aria-describedby="min-document-date-hint">
+                                        <legend class="govuk-visually-hidden" data-i18n="index:dateFiled.from">From</legend>
+                                        <div id="min-document-date-hint" class="govuk-hint" data-i18n="index:dateFiled.from">
+                                            From
+                                        </div>
+                                        <p th:if="${minDocumentDateError != null}" id="min-document-date-error" class="govuk-error-message">
+                                            <span class="govuk-visually-hidden" data-i18n="index:dateFiled.error">Error:</span><span th:text="${minDocumentDateError}"></span>
+                                        </p>
+                                        <div class="govuk-date-input" id="min-document-date">
+                                            <div class="govuk-date-input__item">
+                                                <div class="govuk-form-group">
+                                                    <label class="govuk-label govuk-date-input__label" for="min-document-date-year" data-i18n="index:dateFiled.year">
+                                                        Year
+                                                    </label>
+                                                    <input class="govuk-input govuk-date-input__input govuk-input--width-4" id="min-document-date-year" th:field="*{minDocumentDateYear}" type="text" inputmode="numeric">
+                                                </div>
+                                            </div>
+                                            <div class="govuk-date-input__item">
+                                                <div class="govuk-form-group">
+                                                    <label class="govuk-label govuk-date-input__label" for="min-document-date-month" data-i18n="index:dateFiled.month">
+                                                        Month
+                                                    </label>
+                                                    <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="min-document-date-month" th:field="*{minDocumentDateMonth}" type="text" inputmode="numeric">
+                                                </div>
+                                            </div>
+                                            <div class="govuk-date-input__item">
+                                                <div class="govuk-form-group">
+                                                    <label class="govuk-label govuk-date-input__label" for="min-document-date-day" data-i18n="index:dateFiled.day">
+                                                        Day
+                                                    </label>
+                                                    <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="min-document-date-day" th:field="*{minDocumentDateDay}" type="text" inputmode="numeric">
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </fieldset>
+                                </div>
+                            </div>
+                            <div class="govuk-grid-column-one-half">
+                                <div class="govuk-form-group" th:classappend="${maxDocumentDateError != null} ? govuk-form-group--error : govuk-form-group--valid">
+                                    <fieldset class="govuk-fieldset" role="group" aria-describedby="max-document-date-hint">
+                                        <legend class="govuk-visually-hidden" data-i18n="index:dateFiled.to">To</legend>
+                                        <div id="max-document-date-hint" class="govuk-hint" data-i18n="index:dateFiled.to">
+                                            To
+                                        </div>
+                                        <p th:if="${maxDocumentDateError != null}" id="max-document-date-error" class="govuk-error-message">
+                                            <span class="govuk-visually-hidden" data-i18n="index:dateFiled.error">Error:</span><span th:text="${maxDocumentDateError}"></span>
+                                        </p>
+                                        <div class="govuk-date-input" id="max-document-date">
+                                            <div class="govuk-date-input__item">
+                                                <div class="govuk-form-group">
+                                                    <label class="govuk-label govuk-date-input__label" for="max-document-date-year" data-i18n="index:dateFiled.year">
+                                                        Year
+                                                    </label>
+                                                    <input class="govuk-input govuk-date-input__input govuk-input--width-4" id="max-document-date-year" th:field="*{maxDocumentDateYear}" type="text" inputmode="numeric">
+                                                </div>
+                                            </div>
+                                            <div class="govuk-date-input__item">
+                                                <div class="govuk-form-group">
+                                                    <label class="govuk-label govuk-date-input__label" for="max-document-date-month" data-i18n="index:dateFiled.month">
+                                                        Month
+                                                    </label>
+                                                    <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="max-document-date-month" th:field="*{maxDocumentDateMonth}" type="text" inputmode="numeric">
+                                                </div>
+                                            </div>
+                                            <div class="govuk-date-input__item">
+                                                <div class="govuk-form-group">
+                                                    <label class="govuk-label govuk-date-input__label" for="max-document-date-day" data-i18n="index:dateFiled.day">
+                                                        Day
+                                                    </label>
+                                                    <input class="govuk-input govuk-date-input__input govuk-input--width-2" id="max-document-date-day" th:field="*{maxDocumentDateDay}" type="text" inputmode="numeric">
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </fieldset>
+                                </div>
+                            </div>
+                        </div>
+                    </fieldset>
+
+                    <div class="govuk-grid-row">
+                        <div th:if="${searchFieldSettings['entityDormant']}" class="govuk-grid-column-one-half govuk-!-margin-bottom-4">
+                            <fieldset class="govuk-fieldset">
+                                <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
+                                    <span data-i18n="index:advancedSearch.entityDormant">Entity Dormant</span>
+                                    <span class="index-link">
+                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
+                                        <span class="index-tooltip index-tooltip-left">
+                                            <span class="original-text" data-i18n="index:results.entityDormantTooltip">Whether the entity is reported as dormant in the filing. This information may not be available for all entities.</span>
+                                        </span>
+                                    </span>
+                                </legend>
+                                <input type="hidden" name="entityDormantFilter" value="true">
+                                <div class="govuk-body-s govuk-!-margin-bottom-2">
+                                    <a href="#" class="govuk-link" data-select-action="all" data-select-target="entityDormant" data-i18n="index:advancedSearch.selectAll">Select all</a>
+                                    |
+                                    <a href="#" class="govuk-link" data-select-action="none" data-select-target="entityDormant" data-i18n="index:advancedSearch.selectNone">Select none</a>
+                                </div>
+                                <div class="govuk-checkboxes govuk-checkboxes--small">
+                                    <div class="govuk-checkboxes__item" th:each="opt, iter : ${fieldOptions['entityDormant']}">
+                                        <input class="govuk-checkboxes__input" th:id="|entityDormant-${iter.index}|" name="entityDormant" type="checkbox" th:value="${opt.value()}"
+                                               th:checked="${searchFilingsRequest.entityDormant != null && searchFilingsRequest.entityDormant.contains(opt.value())}">
+                                        <label class="govuk-label govuk-checkboxes__label" th:for="|entityDormant-${iter.index}|" th:text="${opt.label()}"></label>
+                                    </div>
+                                </div>
+                            </fieldset>
+                        </div>
+
+                        <div th:if="${searchFieldSettings['accountingStandardsApplied']}" class="govuk-grid-column-one-half govuk-!-margin-bottom-4">
+                            <fieldset class="govuk-fieldset">
+                                <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
+                                    <span data-i18n="index:advancedSearch.accountingStandardsApplied">Accounting Standards Applied</span>
+                                    <span class="index-link">
+                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
+                                        <span class="index-tooltip index-tooltip-left">
+                                            <span class="original-text" data-i18n="index:results.accountingStandardsAppliedTooltip">The accounting standards applied in preparing the report. This information may not be available for all entities.</span>
+                                        </span>
+                                    </span>
+                                </legend>
+                                <input type="hidden" name="accountingStandardsAppliedFilter" value="true">
+                                <div class="govuk-body-s govuk-!-margin-bottom-2">
+                                    <a href="#" class="govuk-link" data-select-action="all" data-select-target="accountingStandardsApplied" data-i18n="index:advancedSearch.selectAll">Select all</a>
+                                    |
+                                    <a href="#" class="govuk-link" data-select-action="none" data-select-target="accountingStandardsApplied" data-i18n="index:advancedSearch.selectNone">Select none</a>
+                                </div>
+                                <div class="govuk-checkboxes govuk-checkboxes--small">
+                                    <div class="govuk-checkboxes__item" th:each="opt, iter : ${fieldOptions['accountingStandardsApplied']}">
+                                        <input class="govuk-checkboxes__input" th:id="|accountingStandardsApplied-${iter.index}|" name="accountingStandardsApplied" type="checkbox" th:value="${opt.value()}"
+                                               th:checked="${searchFilingsRequest.accountingStandardsApplied != null && searchFilingsRequest.accountingStandardsApplied.contains(opt.value())}">
+                                        <label class="govuk-label govuk-checkboxes__label" th:for="|accountingStandardsApplied-${iter.index}|" th:text="${opt.label()}"></label>
+                                    </div>
+                                </div>
+                            </fieldset>
+                        </div>
+
+                        <div th:if="${searchFieldSettings['accountsStatusAuditedOrUnaudited']}" class="govuk-grid-column-one-half govuk-!-margin-bottom-4">
+                            <fieldset class="govuk-fieldset">
+                                <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
+                                    <span data-i18n="index:advancedSearch.accountsStatusAuditedOrUnaudited">Accounts Status (Audited or Unaudited)</span>
+                                    <span class="index-link">
+                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
+                                        <span class="index-tooltip index-tooltip-left">
+                                            <span class="original-text" data-i18n="index:results.accountsStatusAuditedOrUnauditedTooltip">Whether the accounts were audited or audit-exempt. This information may not be available for all entities.</span>
+                                        </span>
+                                    </span>
+                                </legend>
+                                <input type="hidden" name="accountsStatusAuditedOrUnauditedFilter" value="true">
+                                <div class="govuk-body-s govuk-!-margin-bottom-2">
+                                    <a href="#" class="govuk-link" data-select-action="all" data-select-target="accountsStatusAuditedOrUnaudited" data-i18n="index:advancedSearch.selectAll">Select all</a>
+                                    |
+                                    <a href="#" class="govuk-link" data-select-action="none" data-select-target="accountsStatusAuditedOrUnaudited" data-i18n="index:advancedSearch.selectNone">Select none</a>
+                                </div>
+                                <div class="govuk-checkboxes govuk-checkboxes--small">
+                                    <div class="govuk-checkboxes__item" th:each="opt, iter : ${fieldOptions['accountsStatusAuditedOrUnaudited']}">
+                                        <input class="govuk-checkboxes__input" th:id="|accountsStatusAuditedOrUnaudited-${iter.index}|" name="accountsStatusAuditedOrUnaudited" type="checkbox" th:value="${opt.value()}"
+                                               th:checked="${searchFilingsRequest.accountsStatusAuditedOrUnaudited != null && searchFilingsRequest.accountsStatusAuditedOrUnaudited.contains(opt.value())}">
+                                        <label class="govuk-label govuk-checkboxes__label" th:for="|accountsStatusAuditedOrUnaudited-${iter.index}|" th:text="${opt.label()}"></label>
+                                    </div>
+                                </div>
+                            </fieldset>
+                        </div>
+
+                        <div th:if="${searchFieldSettings['accountsType']}" class="govuk-grid-column-one-half govuk-!-margin-bottom-4">
+                            <fieldset class="govuk-fieldset">
+                                <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
+                                    <span data-i18n="index:advancedSearch.accountsType">Accounts Type</span>
+                                    <span class="index-link">
+                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
+                                        <span class="index-tooltip index-tooltip-left">
+                                            <span class="original-text" data-i18n="index:results.accountsTypeTooltip">The type of accounts filed, such as full, filleted, or abridged. This information may not be available for all entities.</span>
+                                        </span>
+                                    </span>
+                                </legend>
+                                <input type="hidden" name="accountsTypeFilter" value="true">
+                                <div class="govuk-body-s govuk-!-margin-bottom-2">
+                                    <a href="#" class="govuk-link" data-select-action="all" data-select-target="accountsType" data-i18n="index:advancedSearch.selectAll">Select all</a>
+                                    |
+                                    <a href="#" class="govuk-link" data-select-action="none" data-select-target="accountsType" data-i18n="index:advancedSearch.selectNone">Select none</a>
+                                </div>
+                                <div class="govuk-checkboxes govuk-checkboxes--small">
+                                    <div class="govuk-checkboxes__item" th:each="opt, iter : ${fieldOptions['accountsType']}">
+                                        <input class="govuk-checkboxes__input" th:id="|accountsType-${iter.index}|" name="accountsType" type="checkbox" th:value="${opt.value()}"
+                                               th:checked="${searchFilingsRequest.accountsType != null && searchFilingsRequest.accountsType.contains(opt.value())}">
+                                        <label class="govuk-label govuk-checkboxes__label" th:for="|accountsType-${iter.index}|" th:text="${opt.label()}"></label>
+                                    </div>
+                                </div>
+                            </fieldset>
+                        </div>
+
+                        <div th:if="${searchFieldSettings['legalFormEntity']}" class="govuk-grid-column-one-half govuk-!-margin-bottom-4">
+                            <fieldset class="govuk-fieldset">
+                                <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
+                                    <span data-i18n="index:advancedSearch.legalFormEntity">Legal Form Entity</span>
+                                    <span class="index-link">
+                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
+                                        <span class="index-tooltip index-tooltip-left">
+                                            <span class="original-text" data-i18n="index:results.legalFormEntityTooltip">The legal form of the entity, such as Ltd, PLC, or LLP. This information may not be available for all entities.</span>
+                                        </span>
+                                    </span>
+                                </legend>
+                                <input type="hidden" name="legalFormEntityFilter" value="true">
+                                <div class="govuk-body-s govuk-!-margin-bottom-2">
+                                    <a href="#" class="govuk-link" data-select-action="all" data-select-target="legalFormEntity" data-i18n="index:advancedSearch.selectAll">Select all</a>
+                                    |
+                                    <a href="#" class="govuk-link" data-select-action="none" data-select-target="legalFormEntity" data-i18n="index:advancedSearch.selectNone">Select none</a>
+                                </div>
+                                <div class="govuk-checkboxes govuk-checkboxes--small">
+                                    <div class="govuk-checkboxes__item" th:each="opt, iter : ${fieldOptions['legalFormEntity']}">
+                                        <input class="govuk-checkboxes__input" th:id="|legalFormEntity-${iter.index}|" name="legalFormEntity" type="checkbox" th:value="${opt.value()}"
+                                               th:checked="${searchFilingsRequest.legalFormEntity != null && searchFilingsRequest.legalFormEntity.contains(opt.value())}">
+                                        <label class="govuk-label govuk-checkboxes__label" th:for="|legalFormEntity-${iter.index}|" th:text="${opt.label()}"></label>
+                                    </div>
+                                </div>
+                            </fieldset>
+                        </div>
+                    </div>
+                </div>
+            </details>
             <div class="govuk-button-group" style="justify-content: flex-end;">
                 <button type="submit" class="govuk-button govuk-button--start" data-module="govuk-button" data-prevent-double-click="true">
                     <span data-i18n="index:searchButton">Search</span>
@@ -283,7 +431,7 @@
                                     <span class="index-link">
                                         <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
                                         <span class="index-tooltip index-tooltip-left">
-                                            <span class="original-text" data-i18n="index:results.documentDateTooltip">This is the date associated with the document. Please note that this date may not be displayed on this page for some files that are not yet being processed by the UK iXBRL Viewer.</span>
+                                            <span class="original-text" data-i18n="index:results.documentDateTooltip">This is the date associated with the document, typically the balance sheet date. This information may not be available for all entities.</span>
                                         </span>
                                     </span>
                                 </dt>
@@ -299,6 +447,63 @@
                                     </span>
                                 </dt>
                                 <dd th:text="${filing.displayFilingDate()}"></dd>
+                            </dl>
+                        </div>
+                        <div style="display:flex;flex-wrap: wrap;justify-content: space-between;margin-top: 0.5rem;">
+                            <dl style="flex-basis: 33%;">
+                                <dt><span data-i18n="index:results.entityDormant">Entity Dormant:</span>
+                                    <span class="index-link">
+                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
+                                        <span class="index-tooltip index-tooltip-left">
+                                            <span class="original-text" data-i18n="index:results.entityDormantTooltip">Whether the entity is reported as dormant in the filing. This information may not be available for all entities.</span>
+                                        </span>
+                                    </span>
+                                </dt>
+                                <dd th:text="${filing.displayEntityDormant()}"></dd>
+                            </dl>
+                            <dl style="flex-basis: 33%;">
+                                <dt><span data-i18n="index:results.accountingStandardsApplied">Accounting Standards:</span>
+                                    <span class="index-link">
+                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
+                                        <span class="index-tooltip index-tooltip-left">
+                                            <span class="original-text" data-i18n="index:results.accountingStandardsAppliedTooltip">The accounting standards applied in preparing the report. This information may not be available for all entities.</span>
+                                        </span>
+                                    </span>
+                                </dt>
+                                <dd th:text="${filing.displayAccountingStandardsApplied()}"></dd>
+                            </dl>
+                            <dl style="flex-basis: 33%;">
+                                <dt><span data-i18n="index:results.accountsStatusAuditedOrUnaudited">Audit Status:</span>
+                                    <span class="index-link">
+                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
+                                        <span class="index-tooltip index-tooltip-left">
+                                            <span class="original-text" data-i18n="index:results.accountsStatusAuditedOrUnauditedTooltip">Whether the accounts were audited or audit-exempt. This information may not be available for all entities.</span>
+                                        </span>
+                                    </span>
+                                </dt>
+                                <dd th:text="${filing.displayAccountsStatusAuditedOrUnaudited()}"></dd>
+                            </dl>
+                            <dl style="flex-basis: 33%;">
+                                <dt><span data-i18n="index:results.accountsType">Accounts Type:</span>
+                                    <span class="index-link">
+                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
+                                        <span class="index-tooltip index-tooltip-left">
+                                            <span class="original-text" data-i18n="index:results.accountsTypeTooltip">The type of accounts filed, such as full, filleted, or abridged. This information may not be available for all entities.</span>
+                                        </span>
+                                    </span>
+                                </dt>
+                                <dd th:text="${filing.displayAccountsType()}"></dd>
+                            </dl>
+                            <dl style="flex-basis: 33%;">
+                                <dt><span data-i18n="index:results.legalFormEntity">Legal Form:</span>
+                                    <span class="index-link">
+                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
+                                        <span class="index-tooltip index-tooltip-left">
+                                            <span class="original-text" data-i18n="index:results.legalFormEntityTooltip">The legal form of the entity, such as Ltd, PLC, or LLP. This information may not be available for all entities.</span>
+                                        </span>
+                                    </span>
+                                </dt>
+                                <dd th:text="${filing.displayLegalFormEntity()}"></dd>
                             </dl>
                         </div>
                     </div>
@@ -417,6 +622,19 @@
             block: 'center',
         });
     }
+</script>
+<script>
+    // Select all / Select none controls for advanced search checkbox groups
+    document.querySelectorAll('[data-select-action][data-select-target]').forEach(function (link) {
+        link.addEventListener('click', function (event) {
+            event.preventDefault();
+            const checked = link.getAttribute('data-select-action') === 'all';
+            const targetName = link.getAttribute('data-select-target');
+            document.querySelectorAll('input[type="checkbox"][name="' + targetName + '"]').forEach(function (checkbox) {
+                checkbox.checked = checked;
+            });
+        });
+    });
 </script>
 </body>
 

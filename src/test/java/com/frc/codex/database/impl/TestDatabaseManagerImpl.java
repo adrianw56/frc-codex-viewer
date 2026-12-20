@@ -3,7 +3,9 @@ package com.frc.codex.database.impl;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -16,7 +18,9 @@ import com.frc.codex.model.Company;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
+import com.frc.codex.model.IndexedFieldStats;
 import com.frc.codex.model.NewFilingRequest;
+import com.frc.codex.model.SearchFieldKey;
 import com.frc.codex.model.SearchFilingsRequest;
 import com.frc.codex.model.StreamEvent;
 import com.frc.codex.model.StreamEventsStats;
@@ -116,6 +120,28 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 	}
 
 	public void resetFiling(UUID filingId) { }
+
+	public int resetAllFilings() {
+		return 0;
+	}
+
+	public List<IndexedFieldStats> getIndexedFieldStats() {
+		return List.of();
+	}
+
+	public Map<String, List<String>> getDistinctIndexedFieldValues() {
+		return Map.of();
+	}
+
+	public Map<String, Boolean> getSearchFieldSettings() {
+		Map<String, Boolean> settings = new LinkedHashMap<>();
+		for (SearchFieldKey field : SearchFieldKey.values()) {
+			settings.put(field.getKey(), Boolean.TRUE);
+		}
+		return settings;
+	}
+
+	public void updateSearchFieldSettings(Map<String, Boolean> settings) { }
 
 	public List<Filing> searchFilings(SearchFilingsRequest searchFilingsRequest) {
 		return List.of();

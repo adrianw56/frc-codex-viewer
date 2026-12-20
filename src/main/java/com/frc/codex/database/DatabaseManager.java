@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -12,6 +13,7 @@ import com.frc.codex.model.Company;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
+import com.frc.codex.model.IndexedFieldStats;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.SearchFilingsRequest;
 import com.frc.codex.model.StreamEvent;
@@ -44,6 +46,11 @@ public interface DatabaseManager {
 	List<StreamEvent> getStreamEvents(long limit);
 	StreamEventsStats getStreamEventsStats();
 	void resetFiling(UUID filingId);
+	int resetAllFilings();
+	List<IndexedFieldStats> getIndexedFieldStats();
+	Map<String, List<String>> getDistinctIndexedFieldValues();
+	Map<String, Boolean> getSearchFieldSettings();
+	void updateSearchFieldSettings(Map<String, Boolean> settings);
 	List<Filing> searchFilings(SearchFilingsRequest searchFilingsRequest);
 	void updateFilingStatus(UUID filingId, String status);
 	void updateLastStreamEventReceivedDate(Instant receivedDate);

@@ -32,6 +32,11 @@ class IxbrlViewerResult:
     company_name: str | None
     company_number: str | None
     document_date: datetime.datetime | None
+    entity_dormant: bool | None = None
+    accounting_standards_applied: str | None = None
+    accounts_status_audited_or_unaudited: str | None = None
+    accounts_type: str | None = None
+    legal_form_entity: str | None = None
 
 
 class IxbrlViewerWorker(Worker):
@@ -98,12 +103,58 @@ class IxbrlViewerWorker(Worker):
             company_name=result.company_name,
             company_number=result.company_number,
             document_date=result.document_date,
+            entity_dormant=result.entity_dormant,
+            accounting_standards_applied=result.accounting_standards_applied,
+            accounts_status_audited_or_unaudited=result.accounts_status_audited_or_unaudited,
+            accounts_type=result.accounts_type,
+            legal_form_entity=result.legal_form_entity,
         )
 
-    def _get_value_by_local_name(self, model_xbrl, local_name: str) -> str | None:
+    def _get_value_by_local_name(self, model_xbrl, local_name: str):
         facts = model_xbrl.factsByLocalName.get(local_name, [])
         if facts:
             return next(iter(facts)).xValue
+        return None
+
+    def _get_boolean_by_local_name(self, model_xbrl, local_name: str) -> bool | None:
+        value = self._get_value_by_local_name(model_xbrl, local_name)
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            return value
+        text = str(value).strip().lower()
+        if text in ("true", "1", "yes"):
+            return True
+        if text in ("false", "0", "no"):
+            return False
+        return None
+
+    def _get_string_by_local_name(self, model_xbrl, local_name: str, dimension_local_name: str | None = None) -> str | None:
+        facts = model_xbrl.factsByLocalName.get(local_name, [])
+        if facts:
+            fact = next(iter(facts))
+            if dimension_local_name and fact.context is not None:
+                for dim_qname, dim_value in getattr(fact.context, "qnameDims", {}).items():
+                    if getattr(dim_qname, "localName", None) == dimension_local_name:
+                        member_qname = getattr(dim_value, "memberQname", None)
+                        if member_qname is not None and getattr(member_qname, "localName", None):
+                            return str(member_qname.localName).strip() or None
+            value = fact.xValue
+            if value is not None:
+                if hasattr(value, "localName") and value.localName:
+                    text = str(value.localName).strip()
+                else:
+                    text = str(value).strip()
+                # Ignore raw HTML fragments or lengthy prose blocks.
+                if text and "<" not in text and ">" not in text and len(text) <= 100:
+                    return text
+        if dimension_local_name:
+            for context in getattr(model_xbrl, "contexts", {}).values():
+                for dim_qname, dim_value in getattr(context, "qnameDims", {}).items():
+                    if getattr(dim_qname, "localName", None) == dimension_local_name:
+                        member_qname = getattr(dim_value, "memberQname", None)
+                        if member_qname is not None and getattr(member_qname, "localName", None):
+                            return str(member_qname.localName).strip() or None
         return None
 
     def _is_report_package(self, filing_download: FilingDownloadResult) -> bool:
@@ -160,12 +211,22 @@ class IxbrlViewerWorker(Worker):
             company_name: str | None = None
             company_number: str | None = None
             document_date: datetime.datetime | None = None
+            entity_dormant: bool | None = None
+            accounting_standards_applied: str | None = None
+            accounts_status_audited_or_unaudited: str | None = None
+            accounts_type: str | None = None
+            legal_form_entity: str | None = None
             model_xbrls = session.get_models()
             if model_xbrls:
                 model_xbrl = model_xbrls[0]
                 company_name = self._get_value_by_local_name(model_xbrl, "EntityCurrentLegalOrRegisteredName")
                 company_number = self._get_value_by_local_name(model_xbrl, "UKCompaniesHouseRegisteredNumber")
                 document_date = cast(datetime.datetime, self._get_value_by_local_name(model_xbrl, "BalanceSheetDate"))
+                entity_dormant = self._get_boolean_by_local_name(model_xbrl, "EntityDormantTruefalse")
+                accounting_standards_applied = self._get_string_by_local_name(model_xbrl, "AccountingStandardsApplied", "AccountingStandardsDimension")
+                accounts_status_audited_or_unaudited = self._get_string_by_local_name(model_xbrl, "AccountsStatusAuditedOrUnaudited", "AccountsStatusDimension")
+                accounts_type = self._get_string_by_local_name(model_xbrl, "AccountsType", "AccountsTypeDimension")
+                legal_form_entity = self._get_string_by_local_name(model_xbrl, "LegalFormEntity", "LegalFormEntityDimension")
             logs = session.get_logs("text", clear_logs=True)
             return IxbrlViewerResult(
                 success=success,
@@ -173,4 +234,9 @@ class IxbrlViewerWorker(Worker):
                 company_name=company_name,
                 company_number=company_number,
                 document_date=document_date,
+                entity_dormant=entity_dormant,
+                accounting_standards_applied=accounting_standards_applied,
+                accounts_status_audited_or_unaudited=accounts_status_audited_or_unaudited,
+                accounts_type=accounts_type,
+                legal_form_entity=legal_form_entity,
             )

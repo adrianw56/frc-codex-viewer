@@ -51,7 +51,20 @@
       },
       "header": "Configuración"
     },
+    "indexedFields": {
+      "blank": "Blank",
+      "coverage": "Coverage",
+      "field": "Field",
+      "header": "Indexed Fields Coverage",
+      "populated": "Populated",
+      "totalFilings": "Total non-deleted filings:"
+    },
     "logout": "Finalizar la sesión",
+    "searchSettings": {
+      "description": "Toggle which fields appear inside the Advanced search block on the frontend. If all fields are disabled, the Advanced search block is hidden.",
+      "header": "Frontend Search Fields",
+      "save": "Save Search Settings"
+    },
     "tests": {
       "coho": {
         "company": "Companies House - Empresa",
@@ -70,6 +83,11 @@
         "button": "Reiniciar",
         "header": "Restablecer Archivo",
         "placeholder": "Identificación de Archivo"
+      },
+      "resetAll": {
+        "button": "Reimport All",
+        "description": "Resets all non-deleted filings to pending so the processor re-extracts all indexed fields.",
+        "header": "Reimport All Filings"
       }
     }
   },
