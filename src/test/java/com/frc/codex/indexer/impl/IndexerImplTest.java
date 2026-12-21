@@ -1,8 +1,10 @@
 package com.frc.codex.indexer.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -10,16 +12,24 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -34,10 +44,13 @@ import com.frc.codex.indexer.LambdaManager;
 import com.frc.codex.indexer.MetricManager;
 import com.frc.codex.indexer.QueueManager;
 import com.frc.codex.indexer.UploadIndexer;
+import com.frc.codex.model.Company;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingPayload;
 import com.frc.codex.model.FilingResultRequest;
+import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.RegistryCode;
+import com.frc.codex.model.companieshouse.CompaniesHouseArchive;
 import com.frc.codex.properties.FilingIndexProperties;
 
 import software.amazon.awssdk.core.SdkBytes;
@@ -182,5 +195,149 @@ class IndexerImplTest {
 
 		verify(lambdaManager, times(1)).invokeAsync(any(FilingPayload.class));
 		verify(databaseManager, never()).applyFilingResult(any());
+	}
+
+	private Path createTestArchiveZip(Path zipPath, String... entryNames) throws IOException {
+		Files.createDirectories(zipPath.getParent());
+		try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zipPath))) {
+			for (String entryName : entryNames) {
+				zos.putNextEntry(new ZipEntry(entryName));
+				zos.write("<html></html>".getBytes());
+				zos.closeEntry();
+			}
+		}
+		return zipPath;
+	}
+
+	@Test
+	void indexCompaniesFromCompaniesHouseArchives_processesLocalFirstAndSkipsDuplicatesOnCompaniesHouse(@TempDir Path tempDir) throws Exception {
+		Path localMonthly = createTestArchiveZip(
+				tempDir.resolve("Accounts_Monthly_Data-January2025.zip"),
+				"Prod223_3785_11111111_20241231.html"
+		);
+		Path localArchive = createTestArchiveZip(
+				tempDir.resolve("archive").resolve("Accounts_Monthly_Data-January2020.zip"),
+				"Prod223_3785_22222222_20191231.html"
+		);
+
+		when(databaseManager.getLocalArchiveSettings())
+				.thenReturn(new LocalArchiveSettings(true, tempDir.toString()));
+		when(properties.enableIndexingDailyArchives()).thenReturn(false);
+		when(properties.enableIndexingMonthlyArchives()).thenReturn(true);
+		when(properties.enableIndexingArchiveArchives()).thenReturn(true);
+		when(properties.unprocessedCompaniesLimit()).thenReturn(1000);
+		when(databaseManager.checkCompaniesLimit(1000)).thenReturn(false);
+		when(databaseManager.getCompaniesCompanyNumbers()).thenReturn(Set.of());
+
+		Set<String> recordedArchives = new HashSet<>();
+		List<CompaniesHouseArchive> createdArchives = new ArrayList<>();
+		List<String> createdCompanies = new ArrayList<>();
+
+		when(databaseManager.companiesHouseArchiveExists(anyString()))
+				.thenAnswer(inv -> recordedArchives.contains(inv.getArgument(0)));
+		when(databaseManager.createCompaniesHouseArchive(any(CompaniesHouseArchive.class)))
+				.thenAnswer(inv -> {
+					CompaniesHouseArchive archive = inv.getArgument(0);
+					recordedArchives.add(archive.getFilename());
+					createdArchives.add(archive);
+					return archive.getFilename();
+				});
+		doAnswer(inv -> {
+			Company company = inv.getArgument(0);
+			createdCompanies.add(company.getCompanyNumber());
+			return null;
+		}).when(databaseManager).createCompany(any(Company.class));
+
+		URI remoteMonthlyDuplicate = URI.create("https://download.companieshouse.gov.uk/Accounts_Monthly_Data-January2025.zip");
+		URI remoteMonthlyNew = URI.create("https://download.companieshouse.gov.uk/Accounts_Monthly_Data-February2025.zip");
+		URI remoteArchiveDuplicate = URI.create("https://download.companieshouse.gov.uk/archive/Accounts_Monthly_Data-January2020.zip");
+
+		when(companiesHouseHistoryClient.getMonthlyDownloadLinks())
+				.thenReturn(List.of(remoteMonthlyDuplicate, remoteMonthlyNew));
+		when(companiesHouseHistoryClient.getArchiveDownloadLinks())
+				.thenReturn(List.of(remoteArchiveDuplicate));
+
+		doAnswer(inv -> {
+			Path target = inv.getArgument(1);
+			createTestArchiveZip(target, "Prod223_3785_33333333_20250131.html");
+			return null;
+		}).when(companiesHouseHistoryClient).downloadArchive(eq(remoteMonthlyNew), any(Path.class));
+
+		indexer.indexCompaniesFromCompaniesHouseArchives();
+
+		// Local files processed first, then only the non-duplicate remote zip is downloaded.
+		assertEquals(List.of("11111111", "22222222", "33333333"), createdCompanies);
+		assertEquals(
+				List.of(
+						"Accounts_Monthly_Data-January2025.zip",
+						"Accounts_Monthly_Data-January2020.zip",
+						"Accounts_Monthly_Data-February2025.zip"
+				),
+				createdArchives.stream().map(CompaniesHouseArchive::getFilename).toList()
+		);
+		assertEquals("monthly", createdArchives.get(0).getArchiveType());
+		assertEquals(localMonthly.toAbsolutePath().normalize().toUri(), createdArchives.get(0).getUri());
+		assertEquals("archive", createdArchives.get(1).getArchiveType());
+		assertEquals(localArchive.toAbsolutePath().normalize().toUri(), createdArchives.get(1).getUri());
+		assertEquals("monthly", createdArchives.get(2).getArchiveType());
+		assertEquals(remoteMonthlyNew, createdArchives.get(2).getUri());
+
+		verify(companiesHouseHistoryClient, never()).downloadArchive(eq(remoteMonthlyDuplicate), any(Path.class));
+		verify(companiesHouseHistoryClient, never()).downloadArchive(eq(remoteArchiveDuplicate), any(Path.class));
+		verify(companiesHouseHistoryClient, times(1)).downloadArchive(eq(remoteMonthlyNew), any(Path.class));
+
+		// Original local files must remain intact on disk.
+		assertTrue(Files.exists(localMonthly));
+		assertTrue(Files.exists(localArchive));
+	}
+
+	@Test
+	void indexCompaniesFromCompaniesHouseArchives_processesLocalEvenWhenRemoteFlagsDisabled(@TempDir Path tempDir) throws Exception {
+		createTestArchiveZip(
+				tempDir.resolve("Accounts_Monthly_Data-March2025.zip"),
+				"Prod223_3785_44444444_20250228.html"
+		);
+
+		when(databaseManager.getLocalArchiveSettings())
+				.thenReturn(new LocalArchiveSettings(true, tempDir.toString()));
+		when(properties.enableIndexingDailyArchives()).thenReturn(false);
+		when(properties.enableIndexingMonthlyArchives()).thenReturn(false);
+		when(properties.enableIndexingArchiveArchives()).thenReturn(false);
+		when(properties.unprocessedCompaniesLimit()).thenReturn(1000);
+		when(databaseManager.checkCompaniesLimit(1000)).thenReturn(false);
+		when(databaseManager.getCompaniesCompanyNumbers()).thenReturn(Set.of());
+		when(databaseManager.companiesHouseArchiveExists("Accounts_Monthly_Data-March2025.zip")).thenReturn(false);
+
+		indexer.indexCompaniesFromCompaniesHouseArchives();
+
+		verify(databaseManager, times(1)).createCompany(any(Company.class));
+		verify(databaseManager, times(1)).createCompaniesHouseArchive(any(CompaniesHouseArchive.class));
+		verify(companiesHouseHistoryClient, never()).getDailyDownloadLinks();
+		verify(companiesHouseHistoryClient, never()).getMonthlyDownloadLinks();
+		verify(companiesHouseHistoryClient, never()).getArchiveDownloadLinks();
+	}
+
+	@Test
+	void indexCompaniesFromCompaniesHouseArchives_continuesPastCorruptLocalZip(@TempDir Path tempDir) throws Exception {
+		Files.writeString(tempDir.resolve("Accounts_Monthly_Data-April2025.zip"), "not-a-valid-zip");
+		createTestArchiveZip(
+				tempDir.resolve("Accounts_Monthly_Data-May2025.zip"),
+				"Prod223_3785_55555555_20250430.html"
+		);
+
+		when(databaseManager.getLocalArchiveSettings())
+				.thenReturn(new LocalArchiveSettings(true, tempDir.toString()));
+		when(properties.enableIndexingDailyArchives()).thenReturn(false);
+		when(properties.enableIndexingMonthlyArchives()).thenReturn(false);
+		when(properties.enableIndexingArchiveArchives()).thenReturn(false);
+		when(properties.unprocessedCompaniesLimit()).thenReturn(1000);
+		when(databaseManager.checkCompaniesLimit(1000)).thenReturn(false);
+		when(databaseManager.getCompaniesCompanyNumbers()).thenReturn(Set.of());
+		when(databaseManager.companiesHouseArchiveExists(anyString())).thenReturn(false);
+
+		indexer.indexCompaniesFromCompaniesHouseArchives();
+
+		verify(databaseManager, times(1)).createCompany(any(Company.class));
+		verify(databaseManager, times(1)).createCompaniesHouseArchive(any(CompaniesHouseArchive.class));
 	}
 }

@@ -42,6 +42,8 @@
         "docApiUrl": "Companies House Document API URL",
         "historicArchives": "Companies House Historic Archives Enabled",
         "infoApiUrl": "Companies House Information API URL",
+        "localArchivesDirectory": "Companies House Local Archives Directory",
+        "localArchivesEnabled": "Companies House Local Archives Enabled",
         "monthlyArchives": "Companies House Monthly Archives Enabled",
         "rateLimiter": "Companies House Rate Limiter",
         "restApiKey": "Companies House REST API Key Configured",
@@ -61,6 +63,14 @@
       "header": "Indexed Fields Coverage",
       "populated": "Populated",
       "totalFilings": "Total non-deleted filings:"
+    },
+    "localArchives": {
+      "description": "Source Companies House monthly and historic archive ZIP files (Accounts_Monthly_Data-*.zip) from a local server directory before checking Companies House. Already processed ZIP filenames will not be processed again.",
+      "directoryLabel": "Server Directory Path",
+      "directoryPlaceholder": "/path/to/companies-house-archives",
+      "enable": "Enable local monthly and archive ZIP sourcing",
+      "header": "Local Monthly & Archive ZIPs",
+      "save": "Save Local Archive Settings"
     },
     "logout": "Log Out",
     "searchSettings": {

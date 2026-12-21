@@ -38,6 +38,7 @@ import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.GenerationVersioning;
 import com.frc.codex.model.IndexedFieldStats;
+import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.RegistryCode;
 import com.frc.codex.model.SearchFieldKey;
@@ -981,6 +982,40 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 					statement.addBatch();
 				}
 				statement.executeBatch();
+			}
+			connection.commit();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public LocalArchiveSettings getLocalArchiveSettings() {
+		try (Connection connection = getInitializedConnection(true)) {
+			String sql = "SELECT enabled, directory_path FROM local_archive_settings WHERE id = 1";
+			try (PreparedStatement statement = connection.prepareStatement(sql);
+					ResultSet resultSet = statement.executeQuery()) {
+				if (resultSet.next()) {
+					return new LocalArchiveSettings(
+							resultSet.getBoolean("enabled"),
+							resultSet.getString("directory_path")
+					);
+				}
+			}
+			return LocalArchiveSettings.disabled();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public void updateLocalArchiveSettings(LocalArchiveSettings settings) {
+		LocalArchiveSettings toSave = settings == null ? LocalArchiveSettings.disabled() : settings;
+		try (Connection connection = getInitializedConnection(false)) {
+			String sql = "INSERT INTO local_archive_settings (id, enabled, directory_path) VALUES (1, ?, ?) " +
+					"ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled, directory_path = EXCLUDED.directory_path";
+			try (PreparedStatement statement = connection.prepareStatement(sql)) {
+				statement.setBoolean(1, toSave.enabled());
+				statement.setString(2, toSave.directoryPath());
+				statement.executeUpdate();
 			}
 			connection.commit();
 		} catch (SQLException e) {

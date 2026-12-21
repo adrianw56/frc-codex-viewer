@@ -35,6 +35,7 @@ import com.frc.codex.clients.companieshouse.CompaniesHouseClient;
 import com.frc.codex.clients.companieshouse.CompaniesHouseCompany;
 import com.frc.codex.clients.companieshouse.CompaniesHouseHistoryClient;
 import com.frc.codex.clients.companieshouse.CompaniesHouseRateLimiter;
+import com.frc.codex.clients.companieshouse.LocalArchiveScanner;
 import com.frc.codex.clients.fca.FcaClient;
 import com.frc.codex.clients.fca.FcaFiling;
 import com.frc.codex.indexer.Indexer;
@@ -42,6 +43,7 @@ import com.frc.codex.indexer.QueueManager;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.IndexedFieldStats;
+import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.SearchFieldKey;
 
@@ -130,7 +132,24 @@ public class AdminController extends BaseController {
 		model.addAttribute("totalIndexedFilings", String.format("%,d", totalIndexedFilings));
 		model.addAttribute("searchFieldSettings", databaseManager.getSearchFieldSettings());
 		model.addAttribute("searchFields", SearchFieldKey.values());
+		LocalArchiveSettings localArchiveSettings = databaseManager.getLocalArchiveSettings();
+		if (localArchiveSettings == null) {
+			localArchiveSettings = LocalArchiveSettings.disabled();
+		}
+		model.addAttribute("localArchiveSettings", localArchiveSettings);
+		model.addAttribute("localArchiveDirectoryStatus", resolveLocalArchiveDirectoryStatus(localArchiveSettings));
 		return "admin/index";
+	}
+
+	private String resolveLocalArchiveDirectoryStatus(LocalArchiveSettings settings) {
+		if (settings == null || settings.directoryPath().isBlank()) {
+			return null;
+		}
+		if (!LocalArchiveScanner.isReadableDirectory(settings.directoryPath())) {
+			return "Directory not found or not readable on the server.";
+		}
+		int zipCount = LocalArchiveScanner.findArchiveFiles(settings.directoryPath()).size();
+		return String.format("Directory accessible: %,d matching ZIP file(s) found.", zipCount);
 	}
 
 	private String resolveAdminMessage(String status, String company, Integer count) {
@@ -139,6 +158,9 @@ public class AdminController extends BaseController {
 		}
 		return switch (status) {
 			case "settings-updated" -> "Search field settings updated.";
+			case "local-archives-updated" -> "Local archive settings updated.";
+			case "local-archives-missing-path" -> "Please enter a directory path to enable local archive sourcing.";
+			case "local-archives-invalid-path" -> "Local archive directory does not exist or is not readable on the server.";
 			case "company-queued" -> company != null && company.matches("[A-Z0-9]{1,8}")
 					? "Queued company " + company + " for filing history indexing."
 					: null;
@@ -151,6 +173,30 @@ public class AdminController extends BaseController {
 					: null;
 			default -> null;
 		};
+	}
+
+	@PostMapping("/admin/local-archives")
+	public Object updateLocalArchiveSettings(
+			HttpServletRequest request,
+			@RequestParam(value = "enabled", defaultValue = "false") boolean enabled,
+			@RequestParam(value = "directoryPath", required = false) String directoryPath
+	) {
+		if (!authenticateAdmin(request)) {
+			return new ResponseEntity<>("Unauthorized", HttpStatus.UNAUTHORIZED);
+		}
+		String normalizedPath = directoryPath == null ? "" : directoryPath.trim();
+		if (enabled) {
+			if (normalizedPath.isEmpty()) {
+				return "redirect:/admin?status=local-archives-missing-path";
+			}
+			if (!LocalArchiveScanner.isReadableDirectory(normalizedPath)) {
+				return "redirect:/admin?status=local-archives-invalid-path";
+			}
+		} else if (!normalizedPath.isEmpty() && !LocalArchiveScanner.isValidPathSyntax(normalizedPath)) {
+			return "redirect:/admin?status=local-archives-invalid-path";
+		}
+		databaseManager.updateLocalArchiveSettings(new LocalArchiveSettings(enabled, normalizedPath));
+		return "redirect:/admin?status=local-archives-updated";
 	}
 
 	@PostMapping("/admin/search-settings")

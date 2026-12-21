@@ -58,3 +58,13 @@ services:
   localstack:
     volumes:
       - ./tmp/localstack:/var/lib/localstack
+
+  # ---------------------------------------------------------------------------
+  # Optional: Mount a local directory containing Companies House monthly and
+  # historic archive ZIPs (Accounts_Monthly_Data-*.zip) into the server
+  # container so they can be enabled and indexed via /admin before falling
+  # back to Companies House downloads.
+  # ---------------------------------------------------------------------------
+  # frc-codex-server:
+  #   volumes:
+  #     - /path/on/host/AccountsData:/data/ch-archives:ro

@@ -51,6 +51,29 @@
         </form>
     </div>
     <div class="admin-container">
+        <h2 data-i18n="admin:index.localArchives.header">Local Monthly &amp; Archive ZIPs</h2>
+        <p data-i18n="admin:index.localArchives.description">Source Companies House monthly and historic archive ZIP files (Accounts_Monthly_Data-*.zip) from a local server directory before checking Companies House. Already processed ZIP filenames will not be processed again.</p>
+        <form method="post" action="/admin/local-archives">
+            <div style="margin-bottom: 0.75rem;">
+                <label>
+                    <input type="checkbox" name="enabled" value="true"
+                           th:checked="${localArchiveSettings.enabled()}">
+                    <span data-i18n="admin:index.localArchives.enable">Enable local monthly and archive ZIP sourcing</span>
+                </label>
+            </div>
+            <div style="margin-bottom: 0.75rem;">
+                <label for="localArchiveDirectory" data-i18n="admin:index.localArchives.directoryLabel" style="display: block; margin-bottom: 0.25rem;">Server Directory Path</label>
+                <input id="localArchiveDirectory" type="text" name="directoryPath"
+                       th:value="${localArchiveSettings.directoryPath()}"
+                       placeholder="/path/to/companies-house-archives"
+                       style="width: 100%; max-width: 36rem;"
+                       data-i18n="admin:index.localArchives.directoryPlaceholder">
+            </div>
+            <p th:if="${localArchiveDirectoryStatus != null}" th:text="${localArchiveDirectoryStatus}"></p>
+            <button type="submit" data-i18n="admin:index.localArchives.save">Save Local Archive Settings</button>
+        </form>
+    </div>
+    <div class="admin-container">
         <h2 data-i18n="admin:index.tests.header">Tests</h2>
         <ul>
             <li><a href="/nonexistent" data-i18n="admin:index.tests.errorPage">Error Page</a></li>
@@ -100,6 +123,14 @@
             <tr>
                 <th data-i18n="admin:index.configuration.coho.historicArchives">Companies House Historic Archives Enabled</th>
                 <td th:text="${chEnableArchiveArchives}">N/A</td>
+            </tr>
+            <tr>
+                <th data-i18n="admin:index.configuration.coho.localArchivesEnabled">Companies House Local Archives Enabled</th>
+                <td th:text="${localArchiveSettings.enabled()}">false</td>
+            </tr>
+            <tr>
+                <th data-i18n="admin:index.configuration.coho.localArchivesDirectory">Companies House Local Archives Directory</th>
+                <td th:text="${#strings.isEmpty(localArchiveSettings.directoryPath()) ? 'Not configured' : localArchiveSettings.directoryPath()}">Not configured</td>
             </tr>
             <tr>
                 <th data-i18n="admin:index.configuration.fca.dataApiUrl">FCA Data API Base URL</th>

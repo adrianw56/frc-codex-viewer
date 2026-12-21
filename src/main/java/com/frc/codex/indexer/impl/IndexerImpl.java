@@ -39,6 +39,7 @@ import com.frc.codex.clients.companieshouse.CompaniesHouseHistoryClient;
 import com.frc.codex.clients.companieshouse.CompaniesHouseStreamIndexer;
 import com.frc.codex.clients.companieshouse.CompaniesHouseStreamListener;
 import com.frc.codex.clients.companieshouse.FilingFormat;
+import com.frc.codex.clients.companieshouse.LocalArchiveScanner;
 import com.frc.codex.clients.fca.FcaClient;
 import com.frc.codex.clients.fca.FcaFiling;
 import com.frc.codex.database.DatabaseManager;
@@ -54,6 +55,7 @@ import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingPayload;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
+import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.RegistryCode;
 import com.frc.codex.model.companieshouse.CompaniesHouseArchive;
@@ -201,12 +203,17 @@ public class IndexerImpl implements Indexer {
 	 * extracting company numbers from the contained filenames.
 	 * Returns true if the archive was processed successfully or doesn't need processing.
 	 */
-	private boolean processCompaniesHouseArchive(URI uri, ArchiveType archiveType, Set<String> existingCompanyNumbers) {
+	private boolean processCompaniesHouseArchive(
+			URI uri,
+			ArchiveType archiveType,
+			Set<String> existingCompanyNumbers,
+			Set<String> processedArchiveFilenames
+	) {
 		if (databaseManager.checkCompaniesLimit(properties.unprocessedCompaniesLimit())) {
 			return false;
 		}
 		String filename = new File(uri.getPath()).getName();
-		if (databaseManager.companiesHouseArchiveExists(filename)) {
+		if (processedArchiveFilenames.contains(filename) || databaseManager.companiesHouseArchiveExists(filename)) {
 			LOG.debug("Skipping existing CH archive: {}", uri);
 			return true;
 		}
@@ -218,14 +225,53 @@ public class IndexerImpl implements Indexer {
 			return false;
 		}
 		try (Closeable ignored = () -> Files.deleteIfExists(tempFile)) {
-			return processCompaniesHouseArchiveUsingTempFile(uri, archiveType, filename, tempFile, existingCompanyNumbers);
+			return processCompaniesHouseArchiveUsingTempFile(
+					uri,
+					archiveType,
+					filename,
+					tempFile,
+					existingCompanyNumbers,
+					processedArchiveFilenames
+			);
 		} catch (IOException e) {
 			LOG.error("Failed to delete temporary file: {}", tempFile, e);
 			return false;
 		}
 	}
 
-	private boolean processCompaniesHouseArchiveUsingTempFile(URI uri, ArchiveType archiveType, String filename, Path tempFile, Set<String> existingCompanyNumbers) {
+	private boolean processLocalCompaniesHouseArchive(
+			LocalArchiveScanner.LocalArchiveFile localArchive,
+			Set<String> existingCompanyNumbers,
+			Set<String> processedArchiveFilenames
+	) {
+		if (databaseManager.checkCompaniesLimit(properties.unprocessedCompaniesLimit())) {
+			return false;
+		}
+		String filename = localArchive.filename();
+		if (processedArchiveFilenames.contains(filename) || databaseManager.companiesHouseArchiveExists(filename)) {
+			LOG.debug("Skipping existing local CH archive: {}", localArchive.path());
+			return true;
+		}
+		LOG.info("Processing local archive: {}", localArchive.path());
+		processCompaniesHouseArchiveZipFile(
+				localArchive.path().toUri(),
+				localArchive.archiveType(),
+				filename,
+				localArchive.path(),
+				existingCompanyNumbers,
+				processedArchiveFilenames
+		);
+		return true;
+	}
+
+	private boolean processCompaniesHouseArchiveUsingTempFile(
+			URI uri,
+			ArchiveType archiveType,
+			String filename,
+			Path tempFile,
+			Set<String> existingCompanyNumbers,
+			Set<String> processedArchiveFilenames
+	) {
 		LOG.info("Downloading archive: {}", uri);
 		try {
 			this.companiesHouseHistoryClient.downloadArchive(uri, tempFile);
@@ -235,8 +281,26 @@ public class IndexerImpl implements Indexer {
 		}
 		LOG.info("Downloaded archive: {}", tempFile);
 
+		return processCompaniesHouseArchiveZipFile(
+				uri,
+				archiveType,
+				filename,
+				tempFile,
+				existingCompanyNumbers,
+				processedArchiveFilenames
+		);
+	}
+
+	private boolean processCompaniesHouseArchiveZipFile(
+			URI uri,
+			ArchiveType archiveType,
+			String filename,
+			Path zipPath,
+			Set<String> existingCompanyNumbers,
+			Set<String> processedArchiveFilenames
+	) {
 		List<String> arcnames;
-		try (ZipFile zipFile = new ZipFile(tempFile.toFile())) {
+		try (ZipFile zipFile = new ZipFile(zipPath.toFile())) {
 			arcnames = zipFile.stream()
 					.map(ZipEntry::getName)
 					.sorted()
@@ -284,15 +348,20 @@ public class IndexerImpl implements Indexer {
 				.archiveType(archiveType.getCode())
 				.build();
 		databaseManager.createCompaniesHouseArchive(archive);
+		processedArchiveFilenames.add(filename);
 		LOG.info("Completed archive: {}", filename);
 		return true;
 	}
 
 	@Scheduled(initialDelay = 5, fixedDelay = 30, timeUnit = TimeUnit.MINUTES)
 	public void indexCompaniesFromCompaniesHouseArchives() {
+		LocalArchiveSettings localArchiveSettings = databaseManager.getLocalArchiveSettings();
+		boolean localArchivesActive = localArchiveSettings != null && localArchiveSettings.isActive();
+
 		if (!properties.enableIndexingDailyArchives() &&
 				!properties.enableIndexingMonthlyArchives() &&
-				!properties.enableIndexingArchiveArchives()
+				!properties.enableIndexingArchiveArchives() &&
+				!localArchivesActive
 		) {
 			return;
 		}
@@ -302,11 +371,21 @@ public class IndexerImpl implements Indexer {
 		}
 
 		var existingCompanyNumbers = new HashSet<String>(databaseManager.getCompaniesCompanyNumbers());
+		var processedArchiveFilenames = new HashSet<String>();
 		List<URI> downloadLinks;
 		if (properties.enableIndexingDailyArchives()) {
 			downloadLinks = companiesHouseHistoryClient.getDailyDownloadLinks();
 			for (URI uri : downloadLinks) {
-				if (!processCompaniesHouseArchive(uri, ArchiveType.DAILY, existingCompanyNumbers)) {
+				if (!processCompaniesHouseArchive(uri, ArchiveType.DAILY, existingCompanyNumbers, processedArchiveFilenames)) {
+					return;
+				}
+			}
+		}
+		if (localArchivesActive) {
+			List<LocalArchiveScanner.LocalArchiveFile> localArchives =
+					LocalArchiveScanner.findArchiveFiles(localArchiveSettings.directoryPath());
+			for (LocalArchiveScanner.LocalArchiveFile localArchive : localArchives) {
+				if (!processLocalCompaniesHouseArchive(localArchive, existingCompanyNumbers, processedArchiveFilenames)) {
 					return;
 				}
 			}
@@ -314,7 +393,7 @@ public class IndexerImpl implements Indexer {
 		if (properties.enableIndexingMonthlyArchives()) {
 			downloadLinks = companiesHouseHistoryClient.getMonthlyDownloadLinks();
 			for (URI uri : downloadLinks) {
-				if (!processCompaniesHouseArchive(uri, ArchiveType.MONTHLY, existingCompanyNumbers)) {
+				if (!processCompaniesHouseArchive(uri, ArchiveType.MONTHLY, existingCompanyNumbers, processedArchiveFilenames)) {
 					return;
 				}
 			}
@@ -322,7 +401,7 @@ public class IndexerImpl implements Indexer {
 		if (properties.enableIndexingArchiveArchives()) {
 			downloadLinks = companiesHouseHistoryClient.getArchiveDownloadLinks();
 			for (URI uri : downloadLinks) {
-				if (!processCompaniesHouseArchive(uri, ArchiveType.ARCHIVE, existingCompanyNumbers)) {
+				if (!processCompaniesHouseArchive(uri, ArchiveType.ARCHIVE, existingCompanyNumbers, processedArchiveFilenames)) {
 					return;
 				}
 			}

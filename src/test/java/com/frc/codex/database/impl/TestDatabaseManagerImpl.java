@@ -19,6 +19,7 @@ import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.IndexedFieldStats;
+import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.SearchFieldKey;
 import com.frc.codex.model.SearchFilingsRequest;
@@ -30,6 +31,7 @@ import com.frc.codex.model.companieshouse.CompaniesHouseArchive;
 @Profile("test")
 public class TestDatabaseManagerImpl implements DatabaseManager {
 	private List<Filing> stubbedSearchFilings = List.of();
+	private LocalArchiveSettings localArchiveSettings = LocalArchiveSettings.disabled();
 
 	public TestDatabaseManagerImpl() {}
 
@@ -152,6 +154,14 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 	}
 
 	public void updateSearchFieldSettings(Map<String, Boolean> settings) { }
+
+	public LocalArchiveSettings getLocalArchiveSettings() {
+		return localArchiveSettings;
+	}
+
+	public void updateLocalArchiveSettings(LocalArchiveSettings settings) {
+		this.localArchiveSettings = settings == null ? LocalArchiveSettings.disabled() : settings;
+	}
 
 	public List<Filing> searchFilings(SearchFilingsRequest searchFilingsRequest) {
 		int fromIndex = (int) Math.min(Math.max(0, searchFilingsRequest.getOffset()), stubbedSearchFilings.size());

@@ -14,6 +14,7 @@ import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.IndexedFieldStats;
+import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.SearchFilingsRequest;
 import com.frc.codex.model.StreamEvent;
@@ -52,6 +53,8 @@ public interface DatabaseManager {
 	List<IndexedFieldStats> getIndexedFieldStats();
 	Map<String, Boolean> getSearchFieldSettings();
 	void updateSearchFieldSettings(Map<String, Boolean> settings);
+	LocalArchiveSettings getLocalArchiveSettings();
+	void updateLocalArchiveSettings(LocalArchiveSettings settings);
 	List<Filing> searchFilings(SearchFilingsRequest searchFilingsRequest);
 	void updateFilingStatus(UUID filingId, String status);
 	void updateLastStreamEventReceivedDate(Instant receivedDate);

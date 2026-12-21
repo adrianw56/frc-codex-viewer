@@ -185,8 +185,16 @@ Admin dashboard capabilities include:
 - **Frontend Search Fields:** Toggles which fields appear in the frontend Advanced search
   section (persisted in `search_field_settings`; disables the section entirely if all
   fields are unchecked).
-- **Configuration:** Displays active Companies House (including Daily, Monthly, and
-  Historic archive flags) and FCA settings.
+- **Local Monthly & Archive ZIPs** (`POST /admin/local-archives`): Enables sourcing
+  Companies House monthly and historic archive ZIP files (`Accounts_Monthly_Data-*.zip`)
+  from a configured server directory (persisted in `local_archive_settings`). Scans the
+  directory (including `monthly/` and `archive/` subdirectories) and processes local ZIPs
+  directly on disk before checking Companies House; ZIP filenames already recorded in
+  `ch_archives` are skipped so matching files on Companies House are never processed twice.
+  When running in Docker, bind-mount the host folder read-only into `frc-codex-server`
+  (see `dev/compose-local.yml.example`) and enter the in-container path.
+- **Configuration:** Displays active Companies House (including Daily, Monthly, Historic,
+  and Local archive settings) and FCA settings.
 - **Admin Tools:**
   - **Queue Company Number** (`POST /admin/company/queue`): Queues or re-queues a Companies
     House company number so the indexer fetches its full accounts filing history.

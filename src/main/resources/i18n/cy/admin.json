@@ -42,6 +42,8 @@
         "docApiUrl": "URL API Dogfen Companies House",
         "historicArchives": "Archifau Hanesyddol Companies House wedi'u Galluogi",
         "infoApiUrl": "URL API Gwybodaeth Companies House",
+        "localArchivesDirectory": "Cyfeiriadur Archifau Lleol Companies House",
+        "localArchivesEnabled": "Archifau Lleol Companies House wedi'u Galluogi",
         "monthlyArchives": "Archifau Misol Companies House wedi'u Galluogi",
         "rateLimiter": "Cyfyngwr Trethi Companies House",
         "restApiKey": "Allwedd REST API Companies House wedi'i Ffurfweddu",
@@ -61,6 +63,14 @@
       "header": "Cwmpas Meysydd wedi'u Mynegeio",
       "populated": "Wedi'i lenwi",
       "totalFilings": "Cyfanswm y ffeiliau heb eu dileu:"
+    },
+    "localArchives": {
+      "description": "Darllen ffeiliau ZIP misol ac archif hanesyddol Companies House (Accounts_Monthly_Data-*.zip) o gyfeiriadur lleol ar y gweinydd cyn gwirio Companies House. Ni chaiff enwau ffeiliau ZIP sydd eisoes wedi'u prosesu eu prosesu eto.",
+      "directoryLabel": "Llwybr Cyfeiriadur y Gweinydd",
+      "directoryPlaceholder": "/llwybr/i/archifau-companies-house",
+      "enable": "Galluogi darllen ffeiliau ZIP misol ac archif yn lleol",
+      "header": "Ffeiliau ZIP Misol ac Archif Lleol",
+      "save": "Cadw Gosodiadau Archifau Lleol"
     },
     "logout": "Allgofnodi",
     "searchSettings": {
