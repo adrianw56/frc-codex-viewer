@@ -23,6 +23,22 @@
   "documentDate": {
     "header": "Fecha del Documento"
   },
+  "freeTextSearch": {
+    "description": "Busque dentro del texto completo de las presentaciones indexadas. Puede combinarse con el nombre de la empresa, fechas, registro y filtros de búsqueda avanzada.",
+    "header": "Búsqueda de texto libre",
+    "queryLabel": "Buscar dentro del texto de la presentación",
+    "queryPlaceholder": "p. ej. \"going concern\" +audit* -dormant",
+    "sortDate": "Fecha de presentación (más reciente primero)",
+    "sortLabel": "Ordenar resultados por",
+    "sortRelevance": "Relevancia",
+    "tooltip": "Busca palabras en cualquier parte de las presentaciones indexadas (se aplica derivación en inglés, p. ej. director coincide con directors).\n• Frase exacta: \"going concern\"\n• Comodín de prefijo: audit*\n• Requerir / excluir: +climate -dormant\n• Cualquier término (OR): subsidiary | associate\n• Agrupación: (risk | uncertainty) +material"
+  },
+  "importCutoff": {
+    "bothDatesPrefix": "Solo se incluyen en este servicio las presentaciones con fecha de presentación y fecha del documento a partir del",
+    "bothDatesSuffix": "(las presentaciones sin fecha de documento registrada se incluyen según su fecha de presentación). Las presentaciones anteriores no están disponibles.",
+    "filingDatePrefix": "Solo se incluyen en este servicio las presentaciones con fecha de presentación a partir del",
+    "filingDateSuffix": "Las presentaciones anteriores no están disponibles."
+  },
   "maxResults": "Número máximo de resultados devueltos. Por favor, refine su búsqueda.",
   "nationalStorageMechanism": "Mecanismo de Almacenamiento Nacional",
   "registry": {
@@ -64,6 +80,7 @@
     "header": "Resultados",
     "legalFormEntity": "Forma Jurídica: ",
     "legalFormEntityTooltip": "La forma jurídica de la entidad, como Ltd, PLC o LLP. Es posible que esta información no esté disponible para todas las entidades.",
+    "matchingExcerpt": "Texto coincidente:",
     "next": "Próximo",
     "previous": "Previo",
     "registry": "Registro: ",

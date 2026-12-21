@@ -18,6 +18,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
 import com.frc.codex.database.impl.TestDatabaseManagerImpl;
+import com.frc.codex.fulltext.impl.TestFullTextSearchServiceImpl;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.LocalArchiveSettings;
@@ -36,11 +37,17 @@ class AdminControllerTest {
 	@Autowired
 	private TestDatabaseManagerImpl databaseManager;
 
+	@Autowired
+	private TestFullTextSearchServiceImpl fullTextSearchService;
+
 	@AfterEach
 	void resetStubs() {
 		databaseManager.updateLocalArchiveSettings(LocalArchiveSettings.disabled());
 		databaseManager.setFcaFilingsEnabled(true);
+		databaseManager.setFullTextSearchEnabled(false);
+		databaseManager.setFullTextIndexedCount(0);
 		databaseManager.setStubbedSearchFilings(List.of());
+		fullTextSearchService.reset();
 	}
 
 	@Test
@@ -230,5 +237,84 @@ class AdminControllerTest {
 
 		assertThat(databaseManager.isFcaFilingsEnabled()).isTrue();
 		assertThat(databaseManager.getRegistryCount(RegistryCode.FCA)).isEqualTo(1L);
+	}
+
+	@Test
+	void updateFullTextSearchSettingsRequiresAdminCookie() {
+		MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+		form.add("enabled", "true");
+
+		restClient.post().uri("/admin/full-text-search")
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.body(form)
+				.exchange()
+				.expectStatus().isUnauthorized();
+	}
+
+	@Test
+	void updateFullTextSearchSettingsTogglesAndReindexes() {
+		assertThat(databaseManager.isFullTextSearchEnabled()).isFalse();
+		fullTextSearchService.setIndexedDocumentCount(42);
+		databaseManager.setFullTextIndexedCount(42);
+
+		MultiValueMap<String, String> enableForm = new LinkedMultiValueMap<>();
+		enableForm.add("enabled", "true");
+		restClient.post().uri("/admin/full-text-search")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.body(enableForm)
+				.exchange()
+				.expectStatus().is3xxRedirection()
+				.expectHeader().valueEquals("Location", "/admin?status=full-text-enabled");
+
+		assertThat(databaseManager.isFullTextSearchEnabled()).isTrue();
+
+		restClient.get().uri("/admin?status=full-text-enabled")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class)
+				.value(body -> {
+					assertThat(body).contains("Free text search enabled.");
+					assertThat(body).contains("Connected");
+					assertThat(body).contains("42");
+				});
+
+		// Turn OFF
+		restClient.post().uri("/admin/full-text-search")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.body(new LinkedMultiValueMap<>())
+				.exchange()
+				.expectStatus().is3xxRedirection()
+				.expectHeader().valueEquals("Location", "/admin?status=full-text-disabled");
+
+		assertThat(databaseManager.isFullTextSearchEnabled()).isFalse();
+
+		// Reindex action resets count
+		restClient.post().uri("/admin/full-text-search/reindex")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.exchange()
+				.expectStatus().is3xxRedirection()
+				.expectHeader().valueEquals("Location", "/admin?status=full-text-reindexed&count=42");
+
+		assertThat(databaseManager.getFullTextIndexedCount()).isZero();
+	}
+
+	@Test
+	void updateFullTextSearchSettingsRejectsEnablingWhenUnconfigured() {
+		fullTextSearchService.setConfigured(false);
+
+		MultiValueMap<String, String> enableForm = new LinkedMultiValueMap<>();
+		enableForm.add("enabled", "true");
+		restClient.post().uri("/admin/full-text-search")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.body(enableForm)
+				.exchange()
+				.expectStatus().is3xxRedirection()
+				.expectHeader().valueEquals("Location", "/admin?status=full-text-not-configured");
+
+		assertThat(databaseManager.isFullTextSearchEnabled()).isFalse();
 	}
 }

@@ -23,6 +23,22 @@
   "documentDate": {
     "header": "Dyddiad y Ddogfen"
   },
+  "freeTextSearch": {
+    "description": "Chwilio y tu mewn i destun llawn ffeiliau wedi'u mynegeio. Gellir ei gyfuno ag enw'r cwmni, dyddiadau, cofrestrfa, a hidlwyr chwilio uwch.",
+    "header": "Chwilio testun rhydd",
+    "queryLabel": "Chwilio y tu mewn i destun ffeilio",
+    "queryPlaceholder": "e.e. \"going concern\" +audit* -dormant",
+    "sortDate": "Dyddiad Ffeilio (diweddaraf yn gyntaf)",
+    "sortLabel": "Trefnu canlyniadau yn ôl",
+    "sortRelevance": "Perthnasedd",
+    "tooltip": "Yn paru geiriau unrhyw le mewn ffeiliau wedi'u mynegeio (mae gwreiddio Saesneg yn berthnasol, e.e. director yn paru directors).\n• Ymadrodd union: \"going concern\"\n• Rhagddodiad gwyllt: audit*\n• Gofyn / eithrio: +climate -dormant\n• Naill derm (OR): subsidiary | associate\n• Grwpio: (risk | uncertainty) +material"
+  },
+  "importCutoff": {
+    "bothDatesPrefix": "Dim ond ffeiliau â dyddiad ffeilio a dyddiad dogfen ar neu ar ôl",
+    "bothDatesSuffix": "sydd wedi'u cynnwys yn y gwasanaeth hwn (cynhwysir ffeiliau heb ddyddiad dogfen wedi'i gofnodi yn seiliedig ar eu dyddiad ffeilio). Nid yw ffeiliau cynharach ar gael.",
+    "filingDatePrefix": "Dim ond ffeiliau â dyddiad ffeilio ar neu ar ôl",
+    "filingDateSuffix": "sydd wedi'u cynnwys yn y gwasanaeth hwn. Nid yw ffeiliau cynharach ar gael."
+  },
   "maxResults": "Uchafswm nifer y canlyniadau a ddychwelwyd. Mireiniwch eich chwiliad.",
   "nationalStorageMechanism": "Mecanwaith Cynhesu Cenedlaethol",
   "registry": {
@@ -64,6 +80,7 @@
     "header": "Canlyniadau",
     "legalFormEntity": "Ffurf Gyfreithiol: ",
     "legalFormEntityTooltip": "Ffurf gyfreithiol yr endid, fel Ltd, PLC neu LLP. Efallai na fydd y wybodaeth hon ar gael ar gyfer pob endid.",
+    "matchingExcerpt": "Testun sy'n cyfateb:",
     "next": "Nesaf",
     "previous": "Blaenorol",
     "registry": "Cofrestrfa: ",

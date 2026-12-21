@@ -24,6 +24,18 @@
             </div>
         </details>
         <h1 class="govuk-heading-l" id="main-content" data-i18n="index:searchFilings">Search Filings</h1>
+        <div th:if="${importCutoffSettings != null && importCutoffSettings.isActive()}" id="import-cutoff-notice" class="govuk-inset-text">
+            <th:block th:if="${importCutoffSettings.applyToDocumentDate()}">
+                <span data-i18n="index:importCutoff.bothDatesPrefix">Only filings with a filing date and document date on or after</span>
+                <strong th:text="${importCutoffDateFormatted}">1 January 2024</strong>
+                <span data-i18n="index:importCutoff.bothDatesSuffix">are included in this service (filings without a recorded document date are included based on their filing date). Earlier filings are not available.</span>
+            </th:block>
+            <th:block th:unless="${importCutoffSettings.applyToDocumentDate()}">
+                <span data-i18n="index:importCutoff.filingDatePrefix">Only filings with a filing date on or after</span>
+                <strong th:text="${importCutoffDateFormatted}">1 January 2024</strong>
+                <span data-i18n="index:importCutoff.filingDateSuffix">are included in this service. Earlier filings are not available.</span>
+            </th:block>
+        </div>
         <form action="#" th:action="@{/}" th:object="${searchFilingsRequest}" method="get">
             <div class="govuk-form-group">
                 <label class="govuk-label" for="company-name-or-number" data-i18n="index:searchByNameOrNumber">
@@ -154,6 +166,49 @@
                     </div>
                 </div>
             </div>
+            <details th:if="${fullTextSearchEnabled}" id="free-text-search-details" class="govuk-details" th:open="${fullTextSearchOpen}">
+                <summary class="govuk-details__summary">
+                    <span class="govuk-details__summary-text" data-i18n="index:freeTextSearch.header">
+                        Free text search
+                    </span>
+                </summary>
+                <div class="govuk-details__text">
+                    <div class="govuk-inset-text" data-i18n="index:freeTextSearch.description">
+                        Search inside the full text of indexed filings. Can be combined with company name, dates, registry, and advanced search filters.
+                    </div>
+                    <div class="govuk-form-group">
+                        <label class="govuk-label" for="full-text-query">
+                            <span data-i18n="index:freeTextSearch.queryLabel">Search inside filing text</span>
+                            <span class="index-link">
+                                <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
+                                <span class="index-tooltip index-tooltip-left index-tooltip-wide">
+                                    <span class="original-text pre-line" data-i18n="index:freeTextSearch.tooltip">Matches words anywhere in indexed filings (English stemming applies, e.g. director matches directors).
+&bull; Exact phrase: "going concern"
+&bull; Prefix wildcard: audit*
+&bull; Require / exclude: +climate -dormant
+&bull; Either term (OR): subsidiary | associate
+&bull; Grouping: (risk | uncertainty) +material</span>
+                                </span>
+                            </span>
+                        </label>
+                        <input class="govuk-input"
+                               id="full-text-query"
+                               placeholder='e.g. "going concern" +audit* -dormant'
+                               data-i18n="index:freeTextSearch.queryPlaceholder"
+                               type="text"
+                               th:field="*{fullTextQuery}">
+                    </div>
+                    <div class="govuk-form-group govuk-!-margin-bottom-0">
+                        <label class="govuk-label" for="full-text-sort" data-i18n="index:freeTextSearch.sortLabel">
+                            Sort results by
+                        </label>
+                        <select class="govuk-select" id="full-text-sort" th:field="*{fullTextSort}">
+                            <option value="relevance" data-i18n="index:freeTextSearch.sortRelevance">Relevance</option>
+                            <option value="date" data-i18n="index:freeTextSearch.sortDate">Date Filed (newest first)</option>
+                        </select>
+                    </div>
+                </div>
+            </details>
             <details th:if="${anyAdvancedSearchEnabled}" class="govuk-details" th:open="${advancedSearchOpen}">
                 <summary class="govuk-details__summary">
                     <span class="govuk-details__summary-text" data-i18n="index:advancedSearch.header">
@@ -521,6 +576,10 @@
                                 </dt>
                                 <dd th:text="${filing.displayLegalFormEntity()}"></dd>
                             </dl>
+                        </div>
+                        <div th:if="${fullTextSnippets != null && fullTextSnippets.containsKey(filing.filingId)}" class="full-text-snippet">
+                            <div class="full-text-snippet__label" data-i18n="index:results.matchingExcerpt">Matching text:</div>
+                            <p class="full-text-snippet__text" th:utext="${fullTextSnippets[filing.filingId]}"></p>
                         </div>
                     </div>
                     <div class="govuk-grid-column-one-third" style="text-align: right;">

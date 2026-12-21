@@ -15,9 +15,13 @@ public class SearchFilingsRequest {
 	public static final String DORMANT_TRUE = "true";
 	public static final String DORMANT_FALSE = "false";
 	public static final String DORMANT_UNKNOWN = "unknown";
+	public static final String FULL_TEXT_SORT_RELEVANCE = "relevance";
+	public static final String FULL_TEXT_SORT_DATE = "date";
 
 	private Boolean admin;
 	private String searchText;
+	private String fullTextQuery;
+	private String fullTextSort;
 	private Integer minDocumentDateDay;
 	private Integer minDocumentDateMonth;
 	private Integer minDocumentDateYear;
@@ -65,6 +69,33 @@ public class SearchFilingsRequest {
 		return searchText;
 	}
 
+	public String getFullTextQuery() {
+		return fullTextQuery;
+	}
+
+	public void setFullTextQuery(String fullTextQuery) {
+		this.fullTextQuery = fullTextQuery;
+	}
+
+	public boolean hasFullTextQuery() {
+		return fullTextQuery != null && !fullTextQuery.isBlank();
+	}
+
+	public String getFullTextSort() {
+		return fullTextSort;
+	}
+
+	public void setFullTextSort(String fullTextSort) {
+		this.fullTextSort = fullTextSort;
+	}
+
+	public String getEffectiveFullTextSort() {
+		if (FULL_TEXT_SORT_DATE.equalsIgnoreCase(fullTextSort)) {
+			return FULL_TEXT_SORT_DATE;
+		}
+		return FULL_TEXT_SORT_RELEVANCE;
+	}
+
 	public long getLimit() {
 		return pageSize;
 	}
@@ -83,6 +114,8 @@ public class SearchFilingsRequest {
 
 	private String buildQueryParams(Integer pageNumber) {
 		return buildQuery("searchText", getSearchText()) +
+				buildQuery("fullTextQuery", getFullTextQuery()) +
+				(hasFullTextQuery() ? buildQuery("fullTextSort", getFullTextSort()) : "") +
 				(pageNumber != null ? buildQuery("pageNumber", pageNumber) : "") +
 				buildQuery("minDocumentDateDay", getMinDocumentDateDay()) +
 				buildQuery("minDocumentDateMonth", getMinDocumentDateMonth()) +

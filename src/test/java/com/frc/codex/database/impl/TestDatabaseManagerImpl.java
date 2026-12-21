@@ -33,6 +33,8 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 	private List<Filing> stubbedSearchFilings = List.of();
 	private LocalArchiveSettings localArchiveSettings = LocalArchiveSettings.disabled();
 	private boolean fcaFilingsEnabled = true;
+	private boolean fullTextSearchEnabled = false;
+	private long fullTextIndexedCount = 0;
 
 	public TestDatabaseManagerImpl() {}
 
@@ -124,8 +126,38 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 		return List.of();
 	}
 
+	public List<Filing> getFilingsByIds(List<UUID> filingIds) {
+		if (filingIds == null || filingIds.isEmpty()) {
+			return List.of();
+		}
+		Map<UUID, Filing> byId = new LinkedHashMap<>();
+		for (Filing filing : stubbedSearchFilings) {
+			byId.put(filing.getFilingId(), filing);
+		}
+		List<Filing> ordered = new java.util.ArrayList<>();
+		for (UUID id : filingIds) {
+			Filing filing = byId.get(id);
+			if (filing != null) {
+				ordered.add(filing);
+			}
+		}
+		return ordered;
+	}
+
 	public List<Filing> getFilingsNeedingMetadata(RegistryCode registryCode, int limit) {
 		return List.of();
+	}
+
+	public List<Filing> getFilingsNeedingFullText(RegistryCode registryCode, int limit) {
+		return List.of();
+	}
+
+	public long getFullTextIndexedCount() {
+		return fullTextIndexedCount;
+	}
+
+	public void setFullTextIndexedCount(long count) {
+		this.fullTextIndexedCount = count;
 	}
 
 	public long getFilingsCount(SearchFilingsRequest searchFilingsRequest) {
@@ -189,6 +221,24 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 
 	public void setFcaFilingsEnabled(boolean enabled) {
 		this.fcaFilingsEnabled = enabled;
+	}
+
+	public boolean isFullTextSearchEnabled() {
+		return fullTextSearchEnabled;
+	}
+
+	public void setFullTextSearchEnabled(boolean enabled) {
+		this.fullTextSearchEnabled = enabled;
+	}
+
+	public void markFullTextIndexed(UUID filingId) {
+		fullTextIndexedCount++;
+	}
+
+	public int resetFullTextIndex() {
+		int previous = (int) fullTextIndexedCount;
+		fullTextIndexedCount = 0;
+		return previous;
 	}
 
 	private List<Filing> filteredStubbedSearchFilings(SearchFilingsRequest searchFilingsRequest) {

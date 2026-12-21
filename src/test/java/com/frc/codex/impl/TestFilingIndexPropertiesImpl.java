@@ -142,6 +142,22 @@ public class TestFilingIndexPropertiesImpl implements FilingIndexProperties {
 		return null;
 	}
 
+	public String openSearchUrl() {
+		return "http://localhost:9200";
+	}
+
+	public String openSearchIndexName() {
+		return "filings_full_text";
+	}
+
+	public String openSearchUsername() {
+		return "";
+	}
+
+	public String openSearchPassword() {
+		return "";
+	}
+
 	public String s3ResultsBucketName() {
 		return "frc-codex-results";
 	}

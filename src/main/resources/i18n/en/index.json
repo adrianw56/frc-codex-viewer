@@ -23,6 +23,22 @@
   "documentDate": {
     "header": "Document Date"
   },
+  "freeTextSearch": {
+    "description": "Search inside the full text of indexed filings. Can be combined with company name, dates, registry, and advanced search filters.",
+    "header": "Free text search",
+    "queryLabel": "Search inside filing text",
+    "queryPlaceholder": "e.g. \"going concern\" +audit* -dormant",
+    "sortDate": "Date Filed (newest first)",
+    "sortLabel": "Sort results by",
+    "sortRelevance": "Relevance",
+    "tooltip": "Matches words anywhere in indexed filings (English stemming applies, e.g. director matches directors).\n• Exact phrase: \"going concern\"\n• Prefix wildcard: audit*\n• Require / exclude: +climate -dormant\n• Either term (OR): subsidiary | associate\n• Grouping: (risk | uncertainty) +material"
+  },
+  "importCutoff": {
+    "bothDatesPrefix": "Only filings with a filing date and document date on or after",
+    "bothDatesSuffix": "are included in this service (filings without a recorded document date are included based on their filing date). Earlier filings are not available.",
+    "filingDatePrefix": "Only filings with a filing date on or after",
+    "filingDateSuffix": "are included in this service. Earlier filings are not available."
+  },
   "maxResults": "Maximum number of results returned. Please refine your search.",
   "nationalStorageMechanism": "National Storage Mechanism",
   "registry": {
@@ -64,6 +80,7 @@
     "header": "Results",
     "legalFormEntity": "Legal Form: ",
     "legalFormEntityTooltip": "The legal form of the entity, such as Ltd, PLC, or LLP. This information may not be available for all entities.",
+    "matchingExcerpt": "Matching text:",
     "next": "Next",
     "previous": "Previous",
     "registry": "Registry: ",

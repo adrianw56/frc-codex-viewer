@@ -49,6 +49,10 @@ public class FilingIndexPropertiesImpl implements FilingIndexProperties {
 	private static final String FILING_LIMIT_FCA = "FILING_LIMIT_FCA";
 	private static final String LAMBDA_PREPROCESSING_CONCURRENCY = "LAMBDA_PREPROCESSING_CONCURRENCY";
 	private static final String METRIC_NAMESPACE = "METRIC_NAMESPACE";
+	private static final String OPENSEARCH_URL = "OPENSEARCH_URL";
+	private static final String OPENSEARCH_INDEX_NAME = "OPENSEARCH_INDEX_NAME";
+	private static final String OPENSEARCH_USERNAME = "OPENSEARCH_USERNAME";
+	private static final String OPENSEARCH_PASSWORD = "OPENSEARCH_PASSWORD";
 	private static final String S3_INDEXER_UPLOADS_BUCKET_NAME = "S3_INDEXER_UPLOADS_BUCKET_NAME";
 	private static final String S3_RESULTS_BUCKET_NAME = "S3_RESULTS_BUCKET_NAME";
 	private static final String SEARCH_MAXIMUM_PAGES = "SEARCH_MAXIMUM_PAGES";
@@ -93,6 +97,10 @@ public class FilingIndexPropertiesImpl implements FilingIndexProperties {
 	private final long awsLambdaTimeoutSeconds;
 	private final int lambdaPreprocessingConcurrency;
 	private final String metricNamespace;
+	private final String openSearchUrl;
+	private final String openSearchIndexName;
+	private final String openSearchUsername;
+	private final String openSearchPassword;
 	private final String s3IndexerUploadsBucketName;
 	private final String s3ResultsBucketName;
 	private final int searchMaximumPages;
@@ -154,6 +162,11 @@ public class FilingIndexPropertiesImpl implements FilingIndexProperties {
 		lambdaPreprocessingConcurrency = Integer.parseInt(requireNonNull(getEnv(LAMBDA_PREPROCESSING_CONCURRENCY, "1")));
 
 		metricNamespace = requireNonNull(getEnv(METRIC_NAMESPACE, null));
+
+		openSearchUrl = requireNonNull(getEnv(OPENSEARCH_URL, "")).trim();
+		openSearchIndexName = requireNonNull(getEnv(OPENSEARCH_INDEX_NAME, "filings_full_text")).trim();
+		openSearchUsername = requireNonNull(getEnv(OPENSEARCH_USERNAME, "")).trim();
+		openSearchPassword = requireNonNull(getEnv(OPENSEARCH_PASSWORD, ""));
 
 		searchMaximumPages = Integer.parseInt(requireNonNull(getEnv(SEARCH_MAXIMUM_PAGES, "0")));
 		searchPageSize = Integer.parseInt(requireNonNull(getEnv(SEARCH_PAGE_SIZE, "25")));
@@ -359,6 +372,22 @@ public class FilingIndexPropertiesImpl implements FilingIndexProperties {
 
 	public String metricNamespace() {
 		return metricNamespace;
+	}
+
+	public String openSearchUrl() {
+		return openSearchUrl;
+	}
+
+	public String openSearchIndexName() {
+		return openSearchIndexName;
+	}
+
+	public String openSearchUsername() {
+		return openSearchUsername;
+	}
+
+	public String openSearchPassword() {
+		return openSearchPassword;
 	}
 
 	public String s3IndexerUploadsBucketName() {

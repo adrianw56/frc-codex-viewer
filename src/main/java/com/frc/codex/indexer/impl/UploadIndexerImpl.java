@@ -22,6 +22,7 @@ import org.springframework.stereotype.Component;
 
 import com.frc.codex.database.DatabaseManager;
 import com.frc.codex.indexer.UploadIndexer;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.RegistryCode;
 import com.frc.codex.properties.FilingIndexProperties;
@@ -152,6 +153,11 @@ public class UploadIndexerImpl implements UploadIndexer {
 
 		if (registryCode == RegistryCode.FCA && !this.databaseManager.isFcaFilingsEnabled()) {
 			LOG.info("Skipping FCA filing from CSV because FCA filings are disabled: {}", externalFilingId);
+			return false;
+		}
+		ImportCutoffSettings cutoffSettings = this.databaseManager.getImportCutoffSettings();
+		if (cutoffSettings != null && cutoffSettings.isExcluded(filingDate, documentDate)) {
+			LOG.info("Skipping filing from CSV before import cutoff: {}", externalFilingId);
 			return false;
 		}
 		if (this.databaseManager.filingExists(registryCode.getCode(), externalFilingId)) {

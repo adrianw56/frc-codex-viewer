@@ -37,6 +37,7 @@ import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.GenerationVersioning;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.IndexedFieldStats;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
@@ -219,6 +220,10 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			if (RegistryCode.FCA.getCode().equalsIgnoreCase(newFilingRequest.getRegistryCode())
 					&& !isFcaFilingsEnabled(connection)) {
 				throw new IllegalStateException("Cannot create FCA filing while FCA filings are disabled.");
+			}
+			ImportCutoffSettings cutoffSettings = getImportCutoffSettings(connection);
+			if (cutoffSettings.isExcluded(newFilingRequest)) {
+				throw new IllegalStateException("Cannot create filing before the configured import cutoff date.");
 			}
 			String sql = "INSERT INTO filings " +
 					"(status, registry_code, format, download_url, external_filing_id, external_view_url, document_date, filing_date, stream_timepoint, company_name, company_number) " +
@@ -464,15 +469,18 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 
 	public List<Filing> getFilingsByStatus(FilingStatus status) {
 		try (Connection connection = getInitializedConnection(true)) {
-			boolean fcaEnabled = isFcaFilingsEnabled(connection);
-			String sql = fcaEnabled
-					? "SELECT * FROM filings WHERE status = ?"
-					: "SELECT * FROM filings WHERE status = ? AND registry_code != ?";
-			PreparedStatement statement = connection.prepareStatement(sql);
-			statement.setString(1, status.toString());
-			if (!fcaEnabled) {
-				statement.setString(2, RegistryCode.FCA.getCode());
+			List<String> conditions = new ArrayList<>();
+			List<Object> parameters = new ArrayList<>();
+			conditions.add("status = ?");
+			parameters.add(status.toString());
+			if (!isFcaFilingsEnabled(connection)) {
+				conditions.add("registry_code != ?");
+				parameters.add(RegistryCode.FCA.getCode());
 			}
+			appendCutoffConditions(getImportCutoffSettings(connection), conditions, parameters);
+			String sql = "SELECT * FROM filings WHERE " + String.join(" AND ", conditions);
+			PreparedStatement statement = connection.prepareStatement(sql);
+			bindParameters(statement, parameters);
 			ResultSet resultSet = statement.executeQuery();
 			return getFilings(resultSet);
 		} catch (SQLException e) {
@@ -482,13 +490,55 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 
 	public List<Filing> getFilingsByStatus(FilingStatus status, RegistryCode registryCode) {
 		try (Connection connection = getInitializedConnection(true)) {
-			String sql = "SELECT * FROM filings WHERE status = ? AND registry_code = ?";
+			List<String> conditions = new ArrayList<>();
+			List<Object> parameters = new ArrayList<>();
+			conditions.add("status = ?");
+			parameters.add(status.toString());
+			conditions.add("registry_code = ?");
+			parameters.add(registryCode.getCode());
+			appendCutoffConditions(getImportCutoffSettings(connection), conditions, parameters);
+			String sql = "SELECT * FROM filings WHERE " + String.join(" AND ", conditions);
 			PreparedStatement statement = connection.prepareStatement(sql);
-			int i = 0;
-			statement.setString(++i, status.toString());
-			statement.setString(++i, registryCode.getCode());
+			bindParameters(statement, parameters);
 			ResultSet resultSet = statement.executeQuery();
 			return getFilings(resultSet);
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public List<Filing> getFilingsByIds(List<UUID> filingIds) {
+		if (filingIds == null || filingIds.isEmpty()) {
+			return List.of();
+		}
+		try (Connection connection = getInitializedConnection(true)) {
+			String placeholders = String.join(", ", filingIds.stream().map(id -> "?").toList());
+			List<String> conditions = new ArrayList<>();
+			List<Object> parameters = new ArrayList<>();
+			conditions.add("filing_id IN (" + placeholders + ")");
+			parameters.addAll(filingIds);
+			if (!isFcaFilingsEnabled(connection)) {
+				conditions.add("registry_code != ?");
+				parameters.add(RegistryCode.FCA.getCode());
+			}
+			appendCutoffConditions(getImportCutoffSettings(connection), conditions, parameters);
+			String sql = "SELECT * FROM filings WHERE " + String.join(" AND ", conditions);
+			PreparedStatement statement = connection.prepareStatement(sql);
+			bindParameters(statement, parameters);
+			ResultSet resultSet = statement.executeQuery();
+			List<Filing> fetched = getFilings(resultSet);
+			Map<UUID, Filing> byId = new LinkedHashMap<>();
+			for (Filing filing : fetched) {
+				byId.put(filing.getFilingId(), filing);
+			}
+			List<Filing> ordered = new ArrayList<>(filingIds.size());
+			for (UUID id : filingIds) {
+				Filing filing = byId.get(id);
+				if (filing != null) {
+					ordered.add(filing);
+				}
+			}
+			return ordered;
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
 		}
@@ -846,20 +896,112 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			if (registryCode == RegistryCode.FCA && !isFcaFilingsEnabled(connection)) {
 				return List.of();
 			}
+			List<String> conditions = new ArrayList<>();
+			List<Object> parameters = new ArrayList<>();
+			conditions.add("registry_code = ?");
+			parameters.add(registryCode.getCode());
+			conditions.add("status != ?");
+			parameters.add(FilingStatus.DELETED.toString());
+			conditions.add("status != ?");
+			parameters.add(FilingStatus.COMPLETED.toString());
+			conditions.add("metadata_indexed_at IS NULL");
+			appendCutoffConditions(getImportCutoffSettings(connection), conditions, parameters);
 			String sql = "SELECT * FROM filings " +
-					"WHERE registry_code = ? " +
-					"AND status != ? " +
-					"AND status != ? " +
-					"AND metadata_indexed_at IS NULL " +
+					"WHERE " + String.join(" AND ", conditions) + " " +
 					"ORDER BY filing_date DESC " +
 					"LIMIT ?";
+			parameters.add(Math.max(1, limit));
 			PreparedStatement statement = connection.prepareStatement(sql);
-			statement.setString(1, registryCode.getCode());
-			statement.setString(2, FilingStatus.DELETED.toString());
-			statement.setString(3, FilingStatus.COMPLETED.toString());
-			statement.setInt(4, Math.max(1, limit));
+			bindParameters(statement, parameters);
 			ResultSet resultSet = statement.executeQuery();
 			return getFilings(resultSet);
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public List<Filing> getFilingsNeedingFullText(RegistryCode registryCode, int limit) {
+		try (Connection connection = getInitializedConnection(true)) {
+			if (registryCode == RegistryCode.FCA && !isFcaFilingsEnabled(connection)) {
+				return List.of();
+			}
+			List<String> conditions = new ArrayList<>();
+			List<Object> parameters = new ArrayList<>();
+			conditions.add("registry_code = ?");
+			parameters.add(registryCode.getCode());
+			conditions.add("status != ?");
+			parameters.add(FilingStatus.DELETED.toString());
+			conditions.add("full_text_indexed_at IS NULL");
+			conditions.add("(metadata_indexed_at IS NOT NULL OR status = ?)");
+			parameters.add(FilingStatus.COMPLETED.toString());
+			appendCutoffConditions(getImportCutoffSettings(connection), conditions, parameters);
+			String sql = "SELECT * FROM filings " +
+					"WHERE " + String.join(" AND ", conditions) + " " +
+					"ORDER BY filing_date DESC NULLS LAST, filing_id DESC " +
+					"LIMIT ?";
+			parameters.add(Math.max(1, limit));
+			PreparedStatement statement = connection.prepareStatement(sql);
+			bindParameters(statement, parameters);
+			ResultSet resultSet = statement.executeQuery();
+			return getFilings(resultSet);
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public long getFullTextIndexedCount() {
+		try (Connection connection = getInitializedConnection(true)) {
+			List<String> conditions = new ArrayList<>();
+			List<Object> parameters = new ArrayList<>();
+			conditions.add("status != ?");
+			parameters.add(FilingStatus.DELETED.toString());
+			conditions.add("full_text_indexed_at IS NOT NULL");
+			if (!isFcaFilingsEnabled(connection)) {
+				conditions.add("registry_code != ?");
+				parameters.add(RegistryCode.FCA.getCode());
+			}
+			appendCutoffConditions(getImportCutoffSettings(connection), conditions, parameters);
+			String sql = "SELECT COUNT(*) FROM filings WHERE " + String.join(" AND ", conditions);
+			PreparedStatement statement = connection.prepareStatement(sql);
+			bindParameters(statement, parameters);
+			ResultSet resultSet = statement.executeQuery();
+			resultSet.next();
+			return resultSet.getLong(1);
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public void markFullTextIndexed(UUID filingId) {
+		try (Connection connection = getInitializedConnection(false)) {
+			String sql = "UPDATE filings SET full_text_indexed_at = CURRENT_TIMESTAMP WHERE filing_id = ?";
+			PreparedStatement statement = connection.prepareStatement(sql);
+			statement.setObject(1, filingId);
+			statement.executeUpdate();
+			connection.commit();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public int resetFullTextIndex() {
+		try (Connection connection = getInitializedConnection(false)) {
+			List<String> conditions = new ArrayList<>();
+			List<Object> parameters = new ArrayList<>();
+			conditions.add("status != ?");
+			parameters.add(FilingStatus.DELETED.toString());
+			conditions.add("full_text_indexed_at IS NOT NULL");
+			if (!isFcaFilingsEnabled(connection)) {
+				conditions.add("registry_code != ?");
+				parameters.add(RegistryCode.FCA.getCode());
+			}
+			appendCutoffConditions(getImportCutoffSettings(connection), conditions, parameters);
+			String sql = "UPDATE filings SET full_text_indexed_at = NULL WHERE " + String.join(" AND ", conditions);
+			PreparedStatement statement = connection.prepareStatement(sql);
+			bindParameters(statement, parameters);
+			int affectedRows = statement.executeUpdate();
+			connection.commit();
+			return affectedRows;
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
 		}
@@ -888,20 +1030,24 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 
 	public int resetAllFilings() {
 		try (Connection connection = getInitializedConnection(false)) {
-			boolean fcaEnabled = isFcaFilingsEnabled(connection);
+			List<String> conditions = new ArrayList<>();
+			List<Object> parameters = new ArrayList<>();
+			conditions.add("status != ?");
+			parameters.add(FilingStatus.DELETED.toString());
+			if (!isFcaFilingsEnabled(connection)) {
+				conditions.add("registry_code != ?");
+				parameters.add(RegistryCode.FCA.getCode());
+			}
+			appendCutoffConditions(getImportCutoffSettings(connection), conditions, parameters);
 			String sql = "UPDATE filings SET " +
 					"status = 'pending', error = NULL, logs = NULL, " +
 					"stub_viewer_url = NULL, oim_directory = NULL, " +
 					"entity_dormant = NULL, accounting_standards_applied = NULL, " +
 					"accounts_status_audited_or_unaudited = NULL, accounts_type = NULL, " +
 					"legal_form_entity = NULL, metadata_indexed_at = NULL " +
-					"WHERE status != ?" +
-					(fcaEnabled ? "" : " AND registry_code != ?");
+					"WHERE " + String.join(" AND ", conditions);
 			PreparedStatement statement = connection.prepareStatement(sql);
-			statement.setString(1, FilingStatus.DELETED.toString());
-			if (!fcaEnabled) {
-				statement.setString(2, RegistryCode.FCA.getCode());
-			}
+			bindParameters(statement, parameters);
 			int affectedRows = statement.executeUpdate();
 			connection.commit();
 			return affectedRows;
@@ -934,7 +1080,15 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 
 	public List<IndexedFieldStats> getIndexedFieldStats() {
 		try (Connection connection = getInitializedConnection(true)) {
-			boolean fcaEnabled = isFcaFilingsEnabled(connection);
+			List<String> conditions = new ArrayList<>();
+			List<Object> parameters = new ArrayList<>();
+			conditions.add("status != ?");
+			parameters.add(FilingStatus.DELETED.toString());
+			if (!isFcaFilingsEnabled(connection)) {
+				conditions.add("registry_code != ?");
+				parameters.add(RegistryCode.FCA.getCode());
+			}
+			appendCutoffConditions(getImportCutoffSettings(connection), conditions, parameters);
 			String sql = "SELECT " +
 					"COUNT(*) AS total_count, " +
 					"COUNT(filing_date) AS filing_date_count, " +
@@ -944,13 +1098,9 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 					"COUNT(NULLIF(accounts_status_audited_or_unaudited, '')) AS accounts_status_audited_or_unaudited_count, " +
 					"COUNT(NULLIF(accounts_type, '')) AS accounts_type_count, " +
 					"COUNT(NULLIF(legal_form_entity, '')) AS legal_form_entity_count " +
-					"FROM filings WHERE status != ?" +
-					(fcaEnabled ? "" : " AND registry_code != ?");
+					"FROM filings WHERE " + String.join(" AND ", conditions);
 			PreparedStatement statement = connection.prepareStatement(sql);
-			statement.setString(1, FilingStatus.DELETED.toString());
-			if (!fcaEnabled) {
-				statement.setString(2, RegistryCode.FCA.getCode());
-			}
+			bindParameters(statement, parameters);
 			ResultSet resultSet = statement.executeQuery();
 			if (!resultSet.next()) {
 				return List.of();
@@ -1046,6 +1196,107 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		}
 	}
 
+	public ImportCutoffSettings getImportCutoffSettings() {
+		try (Connection connection = getInitializedConnection(true)) {
+			return getImportCutoffSettings(connection);
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	private ImportCutoffSettings getImportCutoffSettings(Connection connection) throws SQLException {
+		String sql = "SELECT cutoff_date, apply_to_document_date FROM import_cutoff_settings WHERE id = 1";
+		try (PreparedStatement statement = connection.prepareStatement(sql);
+				ResultSet resultSet = statement.executeQuery()) {
+			if (resultSet.next()) {
+				java.sql.Date sqlDate = resultSet.getDate("cutoff_date");
+				LocalDate cutoffDate = sqlDate == null ? null : sqlDate.toLocalDate();
+				boolean applyToDocumentDate = resultSet.getBoolean("apply_to_document_date");
+				return new ImportCutoffSettings(cutoffDate, applyToDocumentDate);
+			}
+		}
+		return ImportCutoffSettings.disabled();
+	}
+
+	public void updateImportCutoffSettings(ImportCutoffSettings settings) {
+		ImportCutoffSettings toSave = settings == null ? ImportCutoffSettings.disabled() : settings;
+		try (Connection connection = getInitializedConnection(false)) {
+			String sql = "INSERT INTO import_cutoff_settings (id, cutoff_date, apply_to_document_date) VALUES (1, ?, ?) " +
+					"ON CONFLICT (id) DO UPDATE SET cutoff_date = EXCLUDED.cutoff_date, " +
+					"apply_to_document_date = EXCLUDED.apply_to_document_date";
+			try (PreparedStatement statement = connection.prepareStatement(sql)) {
+				if (toSave.cutoffDate() == null) {
+					statement.setNull(1, java.sql.Types.DATE);
+				} else {
+					statement.setObject(1, toSave.cutoffDate());
+				}
+				statement.setBoolean(2, toSave.applyToDocumentDate());
+				statement.executeUpdate();
+			}
+			connection.commit();
+			clearCompanyNumberCache();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public long getCutoffHiddenCount() {
+		try (Connection connection = getInitializedConnection(true)) {
+			ImportCutoffSettings cutoffSettings = getImportCutoffSettings(connection);
+			if (!cutoffSettings.isActive()) {
+				return 0L;
+			}
+			List<String> conditions = new ArrayList<>();
+			List<Object> parameters = new ArrayList<>();
+			conditions.add("status != ?");
+			parameters.add(FilingStatus.DELETED.toString());
+			if (!isFcaFilingsEnabled(connection)) {
+				conditions.add("registry_code != ?");
+				parameters.add(RegistryCode.FCA.getCode());
+			}
+			LocalDateTime cutoffStart = cutoffSettings.cutoffStartOfDay();
+			if (cutoffSettings.applyToDocumentDate()) {
+				conditions.add("(filing_date < ? OR document_date < ?)");
+				parameters.add(cutoffStart);
+				parameters.add(cutoffStart);
+			} else {
+				conditions.add("filing_date < ?");
+				parameters.add(cutoffStart);
+			}
+			String sql = "SELECT COUNT(*) FROM filings WHERE " + String.join(" AND ", conditions);
+			PreparedStatement statement = connection.prepareStatement(sql);
+			bindParameters(statement, parameters);
+			ResultSet resultSet = statement.executeQuery();
+			resultSet.next();
+			return resultSet.getLong(1);
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	private void appendCutoffConditions(
+			ImportCutoffSettings cutoffSettings,
+			List<String> conditions,
+			List<Object> parameters
+	) {
+		if (cutoffSettings == null || !cutoffSettings.isActive()) {
+			return;
+		}
+		LocalDateTime cutoffStart = cutoffSettings.cutoffStartOfDay();
+		conditions.add("(filing_date IS NULL OR filing_date >= ?)");
+		parameters.add(cutoffStart);
+		if (cutoffSettings.applyToDocumentDate()) {
+			conditions.add("(document_date IS NULL OR document_date >= ?)");
+			parameters.add(cutoffStart);
+		}
+	}
+
+	private void bindParameters(PreparedStatement statement, List<Object> parameters) throws SQLException {
+		for (int i = 0; i < parameters.size(); i++) {
+			statement.setObject(i + 1, parameters.get(i));
+		}
+	}
+
 	public boolean isFcaFilingsEnabled() {
 		try (Connection connection = getInitializedConnection(true)) {
 			return isFcaFilingsEnabled(connection);
@@ -1080,6 +1331,35 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		}
 	}
 
+	public boolean isFullTextSearchEnabled() {
+		try (Connection connection = getInitializedConnection(true)) {
+			String sql = "SELECT enabled FROM full_text_search_settings WHERE id = 1";
+			try (PreparedStatement statement = connection.prepareStatement(sql);
+					ResultSet resultSet = statement.executeQuery()) {
+				if (resultSet.next()) {
+					return resultSet.getBoolean("enabled");
+				}
+			}
+			return false;
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public void setFullTextSearchEnabled(boolean enabled) {
+		try (Connection connection = getInitializedConnection(false)) {
+			String sql = "INSERT INTO full_text_search_settings (id, enabled) VALUES (1, ?) " +
+					"ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled";
+			try (PreparedStatement statement = connection.prepareStatement(sql)) {
+				statement.setBoolean(1, enabled);
+				statement.executeUpdate();
+			}
+			connection.commit();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
 	public boolean companyNumberExists(String companyNumber) {
 		if (companyNumber == null) {
 			return false;
@@ -1099,15 +1379,18 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		// Could be a company number that is not in the cache, check the database
 		// and add it to the cache if it exists.
 		try (Connection connection = getInitializedConnection(true)) {
-			boolean fcaEnabled = isFcaFilingsEnabled(connection);
-			String sql = fcaEnabled
-					? "SELECT EXISTS (SELECT 1 FROM filings WHERE company_number = ?);"
-					: "SELECT EXISTS (SELECT 1 FROM filings WHERE company_number = ? AND registry_code != ?);";
+			List<String> conditions = new ArrayList<>();
+			List<Object> parameters = new ArrayList<>();
+			conditions.add("company_number = ?");
+			parameters.add(companyNumber);
+			if (!isFcaFilingsEnabled(connection)) {
+				conditions.add("registry_code != ?");
+				parameters.add(RegistryCode.FCA.getCode());
+			}
+			appendCutoffConditions(getImportCutoffSettings(connection), conditions, parameters);
+			String sql = "SELECT EXISTS (SELECT 1 FROM filings WHERE " + String.join(" AND ", conditions) + ");";
 			try (PreparedStatement statement = connection.prepareStatement(sql)) {
-				statement.setString(1, companyNumber);
-				if (!fcaEnabled) {
-					statement.setString(2, RegistryCode.FCA.getCode());
-				}
+				bindParameters(statement, parameters);
 				try (ResultSet resultSet = statement.executeQuery()) {
 					if (resultSet.next()) {
 						if (resultSet.getBoolean(1)) {
@@ -1223,6 +1506,7 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			conditions.add("registry_code != ?");
 			parameters.add(RegistryCode.FCA.getCode());
 		}
+		appendCutoffConditions(getImportCutoffSettings(connection), conditions, parameters);
 		if (!StringUtils.isEmpty(searchFilingsRequest.getRegistryCode())) {
 			conditions.add("registry_code = ?");
 			parameters.add(searchFilingsRequest.getRegistryCode());

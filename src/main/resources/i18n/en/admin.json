@@ -55,7 +55,16 @@
         "enabled": "FCA Filings Enabled",
         "searchApiUrl": "FCA Search API URL"
       },
-      "header": "Configuration"
+      "fullText": {
+        "enabled": "Free Text Search Enabled",
+        "endpointUrl": "OpenSearch Endpoint URL",
+        "indexName": "OpenSearch Index Name"
+      },
+      "header": "Configuration",
+      "importCutoff": {
+        "date": "Import Cutoff Date",
+        "scope": "Import Cutoff Scope"
+      }
     },
     "fcaSettings": {
       "description": "Control whether FCA filings are enabled across search, viewing, downloading, and indexing. When turned off, no FCA filings are shown or accessible and no FCA API calls are made. Existing preprocessed FCA filings are kept aside and restored if turned back on.",
@@ -63,6 +72,29 @@
       "header": "FCA Filings",
       "save": "Save FCA Settings",
       "storedCount": "Stored FCA filings in database:"
+    },
+    "fullTextSearch": {
+      "coverageLabel": "DB Full-Text Coverage",
+      "description": "Control whether free text searching across filing contents is enabled. When turned on, the Free text search block appears on the search page and filings are indexed into OpenSearch in the background. When turned off, the UI block is hidden and background indexing pauses while preserving existing OpenSearch data.",
+      "documentsLabel": "Documents in OpenSearch",
+      "enable": "Enable free text search",
+      "header": "Free Text Search (OpenSearch)",
+      "save": "Save Free Text Search Settings",
+      "statusConnected": "Connected",
+      "statusLabel": "OpenSearch Status",
+      "statusNotConfigured": "Not configured",
+      "statusUnavailable": "Unavailable"
+    },
+    "importCutoff": {
+      "clear": "Clear Cutoff",
+      "dateLabel": "Cutoff Date (leave blank to disable)",
+      "description": "Prevent importing filings from before a specified date in the past and hide any already imported filings from before that date. Existing filings are preserved in the database and restored if the cutoff is cleared or moved earlier.",
+      "header": "Import Date Cutoff",
+      "hiddenCount": "Stored filings currently hidden by cutoff:",
+      "save": "Save Cutoff Settings",
+      "scopeFilingAndDocument": "Both filing date and document date (filings without a document date are checked by filing date only)",
+      "scopeFilingOnly": "Filing date only",
+      "scopeLabel": "Apply Cutoff To"
     },
     "indexedFields": {
       "blank": "Blank",
@@ -105,6 +137,11 @@
         "description": "Queues a company number so the Companies House indexer fetches its full accounts filing history.",
         "header": "Queue Company Number",
         "placeholder": "Company number (e.g. 00324341)"
+      },
+      "reindexFullText": {
+        "button": "Reindex Full Text",
+        "description": "Clears full-text indexing markers so filings are re-extracted and reindexed into OpenSearch when enabled.",
+        "header": "Reindex Full Text"
       },
       "reset": {
         "button": "Reset",

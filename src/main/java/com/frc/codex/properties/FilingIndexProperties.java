@@ -34,6 +34,10 @@ public interface FilingIndexProperties {
 	boolean isDbMigrateAsync();
 	int lambdaPreprocessingConcurrency();
 	String metricNamespace();
+	String openSearchUrl();
+	String openSearchIndexName();
+	String openSearchUsername();
+	String openSearchPassword();
 	String s3IndexerUploadsBucketName();
 	String s3ResultsBucketName();
 	int searchMaximumPages();

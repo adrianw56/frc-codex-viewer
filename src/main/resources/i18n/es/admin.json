@@ -55,7 +55,16 @@
         "enabled": "Presentaciones de FCA habilitadas",
         "searchApiUrl": "URL de la API de Búsqueda de FCA"
       },
-      "header": "Configuración"
+      "fullText": {
+        "enabled": "Búsqueda de Texto Libre Habilitada",
+        "endpointUrl": "URL del Punto Final de OpenSearch",
+        "indexName": "Nombre del Índice de OpenSearch"
+      },
+      "header": "Configuración",
+      "importCutoff": {
+        "date": "Fecha de Corte de Importación",
+        "scope": "Alcance del Corte de Importación"
+      }
     },
     "fcaSettings": {
       "description": "Controla si las presentaciones de FCA están habilitadas en la búsqueda, visualización, descarga e indexación. Cuando está desactivado, no se muestran ni son accesibles las presentaciones de FCA y no se realizan llamadas a la API de FCA. Las presentaciones de FCA ya preprocesadas se conservan apartadas y se restauran si se vuelve a activar.",
@@ -63,6 +72,29 @@
       "header": "Presentaciones de FCA",
       "save": "Guardar Configuración de FCA",
       "storedCount": "Presentaciones de FCA almacenadas en la base de datos:"
+    },
+    "fullTextSearch": {
+      "coverageLabel": "Cobertura de Texto Completo en BD",
+      "description": "Controla si la búsqueda de texto libre en el contenido de las presentaciones está habilitada. Cuando está activada, el bloque de búsqueda de texto libre aparece en la página de búsqueda y las presentaciones se indexan en OpenSearch en segundo plano. Cuando está desactivada, el bloque se oculta y la indexación se pausa conservando los datos existentes en OpenSearch.",
+      "documentsLabel": "Documentos en OpenSearch",
+      "enable": "Habilitar búsqueda de texto libre",
+      "header": "Búsqueda de Texto Libre (OpenSearch)",
+      "save": "Guardar Configuración de Búsqueda de Texto Libre",
+      "statusConnected": "Conectado",
+      "statusLabel": "Estado de OpenSearch",
+      "statusNotConfigured": "No configurado",
+      "statusUnavailable": "No disponible"
+    },
+    "importCutoff": {
+      "clear": "Borrar Corte",
+      "dateLabel": "Fecha de Corte (dejar en blanco para desactivar)",
+      "description": "Evita importar presentaciones anteriores a una fecha pasada especificada y oculta las presentaciones ya importadas anteriores a esa fecha. Las presentaciones existentes se conservan en la base de datos y se restauran si se borra el corte o se mueve a una fecha anterior.",
+      "header": "Fecha de Corte de Importación",
+      "hiddenCount": "Presentaciones almacenadas actualmente ocultas por el corte:",
+      "save": "Guardar Configuración de Corte",
+      "scopeFilingAndDocument": "Tanto fecha de presentación como fecha del documento (las presentaciones sin fecha de documento se comprueban solo por fecha de presentación)",
+      "scopeFilingOnly": "Solo fecha de presentación",
+      "scopeLabel": "Aplicar Corte A"
     },
     "indexedFields": {
       "blank": "En blanco",
@@ -105,6 +137,11 @@
         "description": "Pone un número de empresa en cola para que el indexador de Companies House obtenga su historial completo de cuentas.",
         "header": "Poner Número de Empresa en Cola",
         "placeholder": "Número de empresa (p. ej. 00324341)"
+      },
+      "reindexFullText": {
+        "button": "Reindexar Texto Completo",
+        "description": "Borra las marcas de indexación de texto completo para que las presentaciones se vuelvan a extraer y reindexar en OpenSearch cuando esté habilitado.",
+        "header": "Reindexar Texto Completo"
       },
       "reset": {
         "button": "Reiniciar",

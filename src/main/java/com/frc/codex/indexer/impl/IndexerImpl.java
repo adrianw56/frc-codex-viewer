@@ -6,14 +6,18 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
@@ -29,6 +33,7 @@ import java.util.zip.ZipFile;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -43,6 +48,7 @@ import com.frc.codex.clients.companieshouse.LocalArchiveScanner;
 import com.frc.codex.clients.fca.FcaClient;
 import com.frc.codex.clients.fca.FcaFiling;
 import com.frc.codex.database.DatabaseManager;
+import com.frc.codex.fulltext.FullTextSearchService;
 import com.frc.codex.indexer.Indexer;
 import com.frc.codex.indexer.IndexerJob;
 import com.frc.codex.indexer.LambdaManager;
@@ -55,6 +61,7 @@ import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingPayload;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.RegistryCode;
@@ -74,6 +81,7 @@ public class IndexerImpl implements Indexer {
 	private final CompaniesHouseStreamListener companiesHouseStreamListener;
 	private final DatabaseManager databaseManager;
 	private final FcaClient fcaClient;
+	private final FullTextSearchService fullTextSearchService;
 	private final List<IndexerJob> jobs;
 	private final LambdaManager lambdaManager;
 	private final MetricManager metricManager;
@@ -82,6 +90,7 @@ public class IndexerImpl implements Indexer {
 	private final UploadIndexer uploadIndexer;
 
 	private final Pattern companiesHouseFilenamePattern;
+	private final Map<RegistryCode, Instant> metadataCooldownUntil = new EnumMap<>(RegistryCode.class);
 	private Date fcaSessionLastStartedDate;
 	private Date fcaSessionLastEndedDate;
 
@@ -98,7 +107,39 @@ public class IndexerImpl implements Indexer {
 			MetricManager metricManager,
 			QueueManager queueManager,
 			UploadIndexer uploadIndexer
+	) {
+		this(
+				companiesHouseClient,
+				companiesHouseCompaniesIndexer,
+				companiesHouseHistoryClient,
+				companiesHouseStreamIndexer,
+				companiesHouseStreamListener,
+				databaseManager,
+				fcaClient,
+				properties,
+				lambdaManager,
+				metricManager,
+				queueManager,
+				uploadIndexer,
+				null
+		);
+	}
 
+	@Autowired
+	public IndexerImpl(
+			CompaniesHouseClient companiesHouseClient,
+			CompaniesHouseCompaniesIndexer companiesHouseCompaniesIndexer,
+			CompaniesHouseHistoryClient companiesHouseHistoryClient,
+			CompaniesHouseStreamIndexer companiesHouseStreamIndexer,
+			CompaniesHouseStreamListener companiesHouseStreamListener,
+			DatabaseManager databaseManager,
+			FcaClient fcaClient,
+			FilingIndexProperties properties,
+			LambdaManager lambdaManager,
+			MetricManager metricManager,
+			QueueManager queueManager,
+			UploadIndexer uploadIndexer,
+			FullTextSearchService fullTextSearchService
 	) {
 		this.companiesHouseClient = companiesHouseClient;
 		this.companiesHouseCompaniesIndexer = companiesHouseCompaniesIndexer;
@@ -107,6 +148,7 @@ public class IndexerImpl implements Indexer {
 		this.companiesHouseStreamListener = companiesHouseStreamListener;
 		this.databaseManager = databaseManager;
 		this.fcaClient = fcaClient;
+		this.fullTextSearchService = fullTextSearchService;
 		this.lambdaManager = lambdaManager;
 		this.metricManager = metricManager;
 		this.properties = properties;
@@ -326,6 +368,11 @@ public class IndexerImpl implements Indexer {
 					String documentDateStr = matcher.group(2);
 					DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMdd");
 					LocalDate documentDate = LocalDate.parse(documentDateStr, formatter);
+					ImportCutoffSettings cutoffSettings = databaseManager.getImportCutoffSettings();
+					if (cutoffSettings != null && cutoffSettings.isDocumentDateExcluded(documentDate)) {
+						LOG.debug("Skipped reset for company {}, document date {} is before import cutoff.", companyNumber, documentDate);
+						continue;
+					}
 					Filing existingFiling = databaseManager.getFiling(companyNumber, documentDate);
 					if (existingFiling == null) {
 						databaseManager.resetCompany(companyNumber);
@@ -436,6 +483,13 @@ public class IndexerImpl implements Indexer {
 					.getLatestFcaFilingDate(LocalDateTime.now());
 			fcaStartDate = fcaStartDate.minusDays(this.properties.fcaPastDays());
 		}
+		ImportCutoffSettings cutoffSettings = databaseManager.getImportCutoffSettings();
+		if (cutoffSettings != null && cutoffSettings.isActive()) {
+			LocalDateTime cutoffStart = cutoffSettings.cutoffStartOfDay();
+			if (fcaStartDate == null || fcaStartDate.isBefore(cutoffStart)) {
+				fcaStartDate = cutoffStart;
+			}
+		}
 		List<FcaFiling> filings = fcaClient.fetchAllSinceDate(fcaStartDate);
 		for (FcaFiling filing : filings) {
 			if (!databaseManager.isFcaFilingsEnabled()) {
@@ -453,6 +507,11 @@ public class IndexerImpl implements Indexer {
 					.format(FilingFormat.ZIP.getFormat())
 					.registryCode(RegistryCode.FCA.getCode())
 					.build();
+			ImportCutoffSettings currentCutoff = databaseManager.getImportCutoffSettings();
+			if (currentCutoff != null && currentCutoff.isExcluded(newFilingRequest)) {
+				LOG.debug("Skipping FCA filing before import cutoff: {}", filing.downloadUrl());
+				continue;
+			}
 			if (databaseManager.filingExists(newFilingRequest.getRegistryCode(), newFilingRequest.getExternalFilingId())) {
 				LOG.info("Skipping existing FCA filing: {}", filing.downloadUrl());
 				continue;
@@ -481,13 +540,16 @@ public class IndexerImpl implements Indexer {
 		@SuppressWarnings("unchecked")
 		CompletableFuture<InvokeResponse>[] futures = new CompletableFuture[concurrency];
 		UUID[] slotFilingIds = new UUID[concurrency];
+		String[] slotRegistries = new String[concurrency];
 		while (true) {
 			for (int i = 0; i < futures.length; i++) {
 				CompletableFuture<InvokeResponse> future = futures[i];
 				if (future != null && future.isDone()) {
 					UUID filingId = slotFilingIds[i];
+					String slotRegistry = slotRegistries[i];
 					futures[i] = null;
 					slotFilingIds[i] = null;
+					slotRegistries[i] = null;
 					inFlight.remove(filingId);
 					InvokeResponse response;
 					try {
@@ -504,6 +566,9 @@ public class IndexerImpl implements Indexer {
 					}
 					if (!result.isSuccess()) {
 						LOG.warn("Metadata-only indexing failed for filing {}: {}", filingId, result.getError());
+						if (isRateLimitOrForbiddenError(result.getError())) {
+							triggerMetadataCooldown(slotRegistry, result.getError());
+						}
 						failedThisRun.add(filingId);
 						continue;
 					}
@@ -514,20 +579,35 @@ public class IndexerImpl implements Indexer {
 					}
 					LOG.info("Completed metadata-only indexing of filing via Lambda: {}", result.getFilingId());
 					databaseManager.applyFilingResult(result);
+					if (result.getFullText() != null && fullTextSearchService != null && fullTextSearchService.isEnabled()) {
+						try {
+							Filing updatedFiling = databaseManager.getFiling(filingId);
+							if (updatedFiling != null) {
+								fullTextSearchService.indexFiling(updatedFiling, result.getFullText());
+								databaseManager.markFullTextIndexed(filingId);
+							}
+						} catch (Exception e) {
+							LOG.warn("Failed to index full text for filing {} during metadata pass (will retry in backfill): {}",
+									filingId, e.getMessage());
+						}
+					}
 				}
 			}
 			for (int i = 0; i < futures.length; i++) {
 				if (futures[i] != null) {
 					continue;
 				}
-				Filing filing = nextFilingNeedingMetadata(
-						RegistryCode.COMPANIES_HOUSE,
-						batchSize,
-						inFlight,
-						failedThisRun
-				);
+				Filing filing = null;
+				if (!isMetadataInCooldown(RegistryCode.COMPANIES_HOUSE)) {
+					filing = nextFilingNeedingMetadata(
+							RegistryCode.COMPANIES_HOUSE,
+							batchSize,
+							inFlight,
+							failedThisRun
+					);
+				}
 				if (filing == null) {
-					if (databaseManager.isFcaFilingsEnabled()) {
+					if (databaseManager.isFcaFilingsEnabled() && !isMetadataInCooldown(RegistryCode.FCA)) {
 						filing = pollNextFcaFiling(fcaQueue, inFlight, failedThisRun);
 						if (filing == null && !fcaExhausted) {
 							int fetchLimit = batchSize + inFlight.size() + failedThisRun.size();
@@ -554,16 +634,20 @@ public class IndexerImpl implements Indexer {
 				if (filing == null) {
 					continue;
 				}
-				// Invoke the Lambda function in lightweight metadata-only mode.
+				// Invoke the Lambda function in lightweight metadata-only mode (also extracting full text if enabled).
+				boolean includeFullText = fullTextSearchService != null && fullTextSearchService.isEnabled();
 				LOG.info("Started metadata-only indexing of {} filing via Lambda: {}", filing.getRegistryCode(), filing.getFilingId());
 				futures[i] = lambdaManager.invokeAsync(new FilingPayload(
 						filing.getFilingId(),
 						filing.getDownloadUrl(),
 						filing.getFormat(),
 						filing.getRegistryCode(),
-						true
+						true,
+						includeFullText,
+						false
 				));
 				slotFilingIds[i] = filing.getFilingId();
+				slotRegistries[i] = filing.getRegistryCode();
 				inFlight.add(filing.getFilingId());
 			}
 			if (Arrays.stream(futures).allMatch(Objects::isNull)) {
@@ -571,6 +655,31 @@ public class IndexerImpl implements Indexer {
 			}
 			Thread.sleep(200);
 		}
+	}
+
+	private boolean isMetadataInCooldown(RegistryCode registryCode) {
+		Instant until = metadataCooldownUntil.get(registryCode);
+		return until != null && Instant.now().isBefore(until);
+	}
+
+	private void triggerMetadataCooldown(String registryCodeStr, String errorMsg) {
+		for (RegistryCode code : RegistryCode.values()) {
+			if (code.getCode().equalsIgnoreCase(registryCodeStr)) {
+				Instant until = Instant.now().plus(Duration.ofMinutes(15));
+				metadataCooldownUntil.put(code, until);
+				LOG.warn("Upstream returned rate-limit/forbidden error for {} ({}); pausing metadata-only indexing for {} until {}.",
+						code, errorMsg, code, until);
+				return;
+			}
+		}
+	}
+
+	private boolean isRateLimitOrForbiddenError(String errorMsg) {
+		if (errorMsg == null) {
+			return false;
+		}
+		return errorMsg.contains("403 ") || errorMsg.contains("429 ")
+				|| errorMsg.contains("Forbidden") || errorMsg.contains("Too Many Requests");
 	}
 
 	private Filing nextFilingNeedingMetadata(
@@ -620,6 +729,12 @@ public class IndexerImpl implements Indexer {
 			try {
 				LOG.info("Applying filing result: {}", filingResultRequest);
 				databaseManager.applyFilingResult(filingResultRequest);
+				if (fullTextSearchService != null && fullTextSearchService.isConfigured()) {
+					Filing updatedFiling = databaseManager.getFiling(filingResultRequest.getFilingId());
+					if (updatedFiling != null) {
+						fullTextSearchService.syncFilingMetadata(updatedFiling);
+					}
+				}
 				return true;
 			} catch (Exception e) {
 				LOG.error("Failed to process result: {}", filingResultRequest.getFilingId(), e);

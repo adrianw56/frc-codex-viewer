@@ -18,6 +18,7 @@ import com.frc.codex.clients.companieshouse.CompaniesHouseStreamIndexer;
 import com.frc.codex.clients.companieshouse.FilingUrl;
 import com.frc.codex.clients.companieshouse.RateLimitException;
 import com.frc.codex.database.DatabaseManager;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.RegistryCode;
 import com.frc.codex.model.StreamEvent;
@@ -86,6 +87,12 @@ public class CompaniesHouseStreamIndexerImpl implements CompaniesHouseStreamInde
 			LOG.debug("CH filing stream event: Skipped {}, filing already exists.", companiesHouseFiling.transactionId());
 			return timepoint;
 		}
+		// Filing is before the configured import cutoff date
+		ImportCutoffSettings cutoffSettings = databaseManager.getImportCutoffSettings();
+		if (cutoffSettings != null && cutoffSettings.isExcluded(companiesHouseFiling.date(), companiesHouseFiling.actionDate())) {
+			LOG.debug("CH filing stream event: Skipped {}, before import cutoff date.", companiesHouseFiling.transactionId());
+			return timepoint;
+		}
 		// Check if an IXBRL document is associated with the filing
 		FilingUrl filingUrl = companiesHouseClient.getCompanyFilingUrl(
 				companiesHouseFiling.companyNumber(),
@@ -104,6 +111,12 @@ public class CompaniesHouseStreamIndexerImpl implements CompaniesHouseStreamInde
 					companiesHouseFiling.transactionId()
 			);
 			documentDate = fullFiling.actionDate();
+		}
+		// Re-check cutoff now that documentDate may have been populated from the full filing
+		cutoffSettings = databaseManager.getImportCutoffSettings();
+		if (cutoffSettings != null && cutoffSettings.isExcluded(companiesHouseFiling.date(), documentDate)) {
+			LOG.debug("CH filing stream event: Skipped {}, before import cutoff date.", companiesHouseFiling.transactionId());
+			return timepoint;
 		}
 
 		// Retrieve company name

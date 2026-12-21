@@ -12,6 +12,7 @@ from processor.main.main_download_manager import MainDownloadManager
 from processor.main.main_upload_manager import MainUploadManager
 from processor.main.main_worker_factory import MainWorkerFactory
 from processor.main.metadata_extractor import extract_metadata_from_bytes
+from processor.main.text_extractor import extract_plain_text_from_bytes
 from processor.processor import Processor
 from processor.processor_options import ProcessorOptions
 
@@ -40,9 +41,12 @@ def _run_metadata_only(event):
     start_time = time.perf_counter()
     filing_id = event["filing_id"]
     filing_url = event["filing_url"]
+    include_full_text = bool(event.get("include_full_text"))
+    full_text_only = bool(event.get("full_text_only"))
     result = {
         "FilingId": filing_id,
-        "MetadataOnly": True,
+        "MetadataOnly": not full_text_only,
+        "FullTextOnly": full_text_only,
         "Success": False,
         "Error": "",
         "Logs": "",
@@ -58,24 +62,32 @@ def _run_metadata_only(event):
         filename = _extract_filename(filing_url, response)
 
         work_start = time.perf_counter()
-        metadata = extract_metadata_from_bytes(response.content, filename)
+        metadata = None if full_text_only else extract_metadata_from_bytes(response.content, filename)
+        full_text = (
+            extract_plain_text_from_bytes(response.content, filename)
+            if (include_full_text or full_text_only)
+            else None
+        )
         worker_time = time.perf_counter() - work_start
 
         result["Success"] = True
         result["DownloadTime"] = download_time
         result["WorkerTime"] = worker_time
-        if metadata["entity_dormant"] is not None:
-            result["EntityDormantTruefalse"] = metadata["entity_dormant"]
-        if metadata["accounting_standards_applied"] is not None:
-            result["AccountingStandardsApplied"] = metadata["accounting_standards_applied"]
-        if metadata["accounts_status_audited_or_unaudited"] is not None:
-            result["AccountsStatusAuditedOrUnaudited"] = metadata["accounts_status_audited_or_unaudited"]
-        if metadata["accounts_type"] is not None:
-            result["AccountsType"] = metadata["accounts_type"]
-        if metadata["legal_form_entity"] is not None:
-            result["LegalFormEntity"] = metadata["legal_form_entity"]
+        if metadata is not None:
+            if metadata["entity_dormant"] is not None:
+                result["EntityDormantTruefalse"] = metadata["entity_dormant"]
+            if metadata["accounting_standards_applied"] is not None:
+                result["AccountingStandardsApplied"] = metadata["accounting_standards_applied"]
+            if metadata["accounts_status_audited_or_unaudited"] is not None:
+                result["AccountsStatusAuditedOrUnaudited"] = metadata["accounts_status_audited_or_unaudited"]
+            if metadata["accounts_type"] is not None:
+                result["AccountsType"] = metadata["accounts_type"]
+            if metadata["legal_form_entity"] is not None:
+                result["LegalFormEntity"] = metadata["legal_form_entity"]
+        if full_text is not None:
+            result["FullText"] = full_text
     except Exception as exc:
-        logger.exception("Metadata-only extraction failed for filing %s", filing_id)
+        logger.exception("Lightweight extraction failed for filing %s", filing_id)
         result["Error"] = str(exc)
     result["TotalProcessingTime"] = time.perf_counter() - start_time
     return result
@@ -83,7 +95,7 @@ def _run_metadata_only(event):
 
 def lambda_handler(event, context):
     body = json.loads(event["body"]) if "body" in event and isinstance(event["body"], str) else event
-    if body.get("metadata_only"):
+    if body.get("metadata_only") or body.get("full_text_only"):
         return _run_metadata_only(body)
 
     processor_options = ProcessorOptions()

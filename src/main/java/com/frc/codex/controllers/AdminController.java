@@ -1,7 +1,9 @@
 package com.frc.codex.controllers;
 
 import java.net.URI;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,10 +40,12 @@ import com.frc.codex.clients.companieshouse.CompaniesHouseRateLimiter;
 import com.frc.codex.clients.companieshouse.LocalArchiveScanner;
 import com.frc.codex.clients.fca.FcaClient;
 import com.frc.codex.clients.fca.FcaFiling;
+import com.frc.codex.fulltext.FullTextSearchService;
 import com.frc.codex.indexer.Indexer;
 import com.frc.codex.indexer.QueueManager;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingStatus;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.IndexedFieldStats;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
@@ -59,6 +63,7 @@ public class AdminController extends BaseController {
 	private final CompaniesHouseRateLimiter companiesHouseRateLimiter;
 	private final DatabaseManager databaseManager;
 	private final FcaClient fcaClient;
+	private final FullTextSearchService fullTextSearchService;
 	private final Indexer indexer;
 	private final QueueManager queueManager;
 
@@ -69,6 +74,7 @@ public class AdminController extends BaseController {
 			CompaniesHouseRateLimiter companiesHouseRateLimiter,
 			DatabaseManager databaseManager,
 			FcaClient fcaClient,
+			FullTextSearchService fullTextSearchService,
 			Indexer indexer,
 			QueueManager queueManager
 	) {
@@ -78,6 +84,7 @@ public class AdminController extends BaseController {
 		this.companiesHouseRateLimiter = companiesHouseRateLimiter;
 		this.databaseManager = databaseManager;
 		this.fcaClient = fcaClient;
+		this.fullTextSearchService = fullTextSearchService;
 		this.indexer = indexer;
 		this.queueManager = queueManager;
 	}
@@ -135,12 +142,42 @@ public class AdminController extends BaseController {
 		model.addAttribute("totalIndexedFilings", String.format("%,d", totalIndexedFilings));
 		model.addAttribute("searchFieldSettings", databaseManager.getSearchFieldSettings());
 		model.addAttribute("searchFields", SearchFieldKey.values());
+		boolean fullTextConfigured = fullTextSearchService != null && fullTextSearchService.isConfigured();
+		boolean fullTextEnabled = databaseManager.isFullTextSearchEnabled();
+		boolean fullTextHealthy = fullTextConfigured && fullTextSearchService.isHealthy();
+		long openSearchDocCount = fullTextConfigured && fullTextHealthy
+				? fullTextSearchService.getIndexedDocumentCount()
+				: -1L;
+		long fullTextIndexedCount = databaseManager.getFullTextIndexedCount();
+		double fullTextCoveragePercent = totalIndexedFilings == 0
+				? 0.0
+				: Math.min(100.0, (fullTextIndexedCount * 100.0) / totalIndexedFilings);
+		model.addAttribute("fullTextConfigured", fullTextConfigured);
+		model.addAttribute("fullTextEnabled", fullTextEnabled);
+		model.addAttribute("fullTextHealthy", fullTextHealthy);
+		model.addAttribute("fullTextEndpointUrl", fullTextConfigured ? fullTextSearchService.getEndpointUrl() : "Not configured");
+		model.addAttribute("fullTextIndexName", fullTextSearchService != null ? fullTextSearchService.getIndexName() : "N/A");
+		model.addAttribute("fullTextOpenSearchDocCount", openSearchDocCount >= 0 ? String.format("%,d", openSearchDocCount) : "Unavailable");
+		model.addAttribute("fullTextIndexedCount", String.format("%,d", fullTextIndexedCount));
+		model.addAttribute("fullTextCoveragePercent", fullTextCoveragePercent);
+		model.addAttribute("fullTextCoverageFormatted", String.format("%.1f%%", fullTextCoveragePercent));
 		LocalArchiveSettings localArchiveSettings = databaseManager.getLocalArchiveSettings();
 		if (localArchiveSettings == null) {
 			localArchiveSettings = LocalArchiveSettings.disabled();
 		}
 		model.addAttribute("localArchiveSettings", localArchiveSettings);
 		model.addAttribute("localArchiveDirectoryStatus", resolveLocalArchiveDirectoryStatus(localArchiveSettings));
+		ImportCutoffSettings importCutoffSettings = databaseManager.getImportCutoffSettings();
+		if (importCutoffSettings == null) {
+			importCutoffSettings = ImportCutoffSettings.disabled();
+		}
+		model.addAttribute("importCutoffSettings", importCutoffSettings);
+		model.addAttribute(
+				"importCutoffDateValue",
+				importCutoffSettings.cutoffDate() != null ? importCutoffSettings.cutoffDate().toString() : ""
+		);
+		model.addAttribute("importCutoffMaxDate", LocalDate.now().minusDays(1).toString());
+		model.addAttribute("cutoffHiddenCount", String.format("%,d", databaseManager.getCutoffHiddenCount()));
 		return "admin/index";
 	}
 
@@ -163,9 +200,19 @@ public class AdminController extends BaseController {
 			case "settings-updated" -> "Search field settings updated.";
 			case "fca-settings-enabled" -> "FCA filings enabled. Previously stored FCA filings are now active.";
 			case "fca-settings-disabled" -> "FCA filings disabled. Existing FCA filings are preserved and hidden until re-enabled.";
+			case "full-text-enabled" -> "Free text search enabled. Filings will be indexed into OpenSearch in the background.";
+			case "full-text-disabled" -> "Free text search disabled. Existing OpenSearch data is preserved and background indexing is paused.";
+			case "full-text-not-configured" -> "Cannot enable free text search because OPENSEARCH_URL is not configured on the server.";
+			case "full-text-reindexed" -> count != null && count >= 0
+					? String.format("Queued %,d filing(s) for full-text reindexing into OpenSearch.", count)
+					: null;
 			case "local-archives-updated" -> "Local archive settings updated.";
 			case "local-archives-missing-path" -> "Please enter a directory path to enable local archive sourcing.";
 			case "local-archives-invalid-path" -> "Local archive directory does not exist or is not readable on the server.";
+			case "import-cutoff-updated" -> "Import cutoff settings updated.";
+			case "import-cutoff-cleared" -> "Import cutoff date cleared. All filings are now visible and eligible for import.";
+			case "import-cutoff-invalid-date" -> "Invalid import cutoff date. Please enter a valid date in YYYY-MM-DD format.";
+			case "import-cutoff-not-in-past" -> "Import cutoff date must be a date in the past.";
 			case "company-queued" -> company != null && company.matches("[A-Z0-9]{1,8}")
 					? "Queued company " + company + " for filing history indexing."
 					: null;
@@ -192,6 +239,30 @@ public class AdminController extends BaseController {
 		return "redirect:/admin?status=" + (enabled ? "fca-settings-enabled" : "fca-settings-disabled");
 	}
 
+	@PostMapping("/admin/full-text-search")
+	public Object updateFullTextSearchSettings(
+			HttpServletRequest request,
+			@RequestParam(value = "enabled", defaultValue = "false") boolean enabled
+	) {
+		if (!authenticateAdmin(request)) {
+			return new ResponseEntity<>("Unauthorized", HttpStatus.UNAUTHORIZED);
+		}
+		if (enabled && (fullTextSearchService == null || !fullTextSearchService.isConfigured())) {
+			return "redirect:/admin?status=full-text-not-configured";
+		}
+		databaseManager.setFullTextSearchEnabled(enabled);
+		return "redirect:/admin?status=" + (enabled ? "full-text-enabled" : "full-text-disabled");
+	}
+
+	@PostMapping("/admin/full-text-search/reindex")
+	public Object reindexFullText(HttpServletRequest request) {
+		if (!authenticateAdmin(request)) {
+			return new ResponseEntity<>("Unauthorized", HttpStatus.UNAUTHORIZED);
+		}
+		int count = databaseManager.resetFullTextIndex();
+		return "redirect:/admin?status=full-text-reindexed&count=" + count;
+	}
+
 	@PostMapping("/admin/local-archives")
 	public Object updateLocalArchiveSettings(
 			HttpServletRequest request,
@@ -214,6 +285,33 @@ public class AdminController extends BaseController {
 		}
 		databaseManager.updateLocalArchiveSettings(new LocalArchiveSettings(enabled, normalizedPath));
 		return "redirect:/admin?status=local-archives-updated";
+	}
+
+	@PostMapping("/admin/import-cutoff")
+	public Object updateImportCutoffSettings(
+			HttpServletRequest request,
+			@RequestParam(value = "cutoffDate", required = false) String cutoffDateStr,
+			@RequestParam(value = "applyToDocumentDate", defaultValue = "false") boolean applyToDocumentDate,
+			@RequestParam(value = "clear", defaultValue = "false") boolean clear
+	) {
+		if (!authenticateAdmin(request)) {
+			return new ResponseEntity<>("Unauthorized", HttpStatus.UNAUTHORIZED);
+		}
+		if (clear || cutoffDateStr == null || cutoffDateStr.isBlank()) {
+			databaseManager.updateImportCutoffSettings(ImportCutoffSettings.disabled());
+			return "redirect:/admin?status=import-cutoff-cleared";
+		}
+		LocalDate parsedDate;
+		try {
+			parsedDate = LocalDate.parse(cutoffDateStr.trim());
+		} catch (DateTimeParseException e) {
+			return "redirect:/admin?status=import-cutoff-invalid-date";
+		}
+		if (!parsedDate.isBefore(LocalDate.now())) {
+			return "redirect:/admin?status=import-cutoff-not-in-past";
+		}
+		databaseManager.updateImportCutoffSettings(new ImportCutoffSettings(parsedDate, applyToDocumentDate));
+		return "redirect:/admin?status=import-cutoff-updated";
 	}
 
 	@PostMapping("/admin/search-settings")

@@ -60,6 +60,16 @@ services:
       - ./tmp/localstack:/var/lib/localstack
 
   # ---------------------------------------------------------------------------
+  # Optional: Persist the OpenSearch full-text index across container restarts
+  # and tune JVM heap size for local testing.
+  # ---------------------------------------------------------------------------
+  # opensearch:
+  #   environment:
+  #     OPENSEARCH_JAVA_OPTS: "-Xms2g -Xmx2g"
+  #   volumes:
+  #     - opensearch_data:/usr/share/opensearch/data
+
+  # ---------------------------------------------------------------------------
   # Optional: Mount a local directory containing Companies House monthly and
   # historic archive ZIPs (Accounts_Monthly_Data-*.zip) into the server
   # container so they can be enabled and indexed via /admin before falling
@@ -68,3 +78,6 @@ services:
   # frc-codex-server:
   #   volumes:
   #     - /path/on/host/AccountsData:/data/ch-archives:ro
+
+# volumes:
+#   opensearch_data:

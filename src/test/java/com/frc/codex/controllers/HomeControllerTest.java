@@ -14,6 +14,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
 import com.frc.codex.database.impl.TestDatabaseManagerImpl;
+import com.frc.codex.fulltext.FullTextHit;
+import com.frc.codex.fulltext.impl.TestFullTextSearchServiceImpl;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.RegistryCode;
@@ -30,10 +32,15 @@ class HomeControllerTest {
 	@Autowired
 	private TestDatabaseManagerImpl databaseManager;
 
+	@Autowired
+	private TestFullTextSearchServiceImpl fullTextSearchService;
+
 	@AfterEach
 	void resetStubs() {
 		databaseManager.setStubbedSearchFilings(List.of());
 		databaseManager.setFcaFilingsEnabled(true);
+		databaseManager.setFullTextSearchEnabled(false);
+		fullTextSearchService.reset();
 	}
 
 	@Test
@@ -264,6 +271,78 @@ class HomeControllerTest {
 				assertThat(body).contains("Acme,");
 				assertThat(body).contains("FCA ACME PLC");
 			});
+	}
+
+	@Test
+	void freeTextSearchBlockHiddenWhenDisabledAndShownWithTooltipWhenEnabled() {
+		// Disabled by default
+		restClient.get().uri("/")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> assertThat(body).doesNotContain("id=\"free-text-search-details\""));
+
+		// Enabled via admin setting
+		databaseManager.setFullTextSearchEnabled(true);
+		restClient.get().uri("/")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("id=\"free-text-search-details\"");
+				assertThat(body).contains("Free text search");
+				assertThat(body).contains("Prefix wildcard: audit*");
+				assertThat(body).contains("id=\"full-text-sort\"");
+				assertThat(body.indexOf("id=\"free-text-search-details\""))
+						.isLessThan(body.indexOf("data-i18n=\"index:advancedSearch.header\""));
+			});
+	}
+
+	@Test
+	void freeTextSearchRendersSnippetsAndRespectsSortAndExport() {
+		Filing filing = sampleFiling();
+		databaseManager.setFullTextSearchEnabled(true);
+		databaseManager.setStubbedSearchFilings(List.of(filing));
+		fullTextSearchService.setStubbedHits(List.of(
+				new FullTextHit(filing.getFilingId(), "Directors reviewed <mark>going concern</mark> assumptions.")
+		));
+
+		restClient.get().uri("/?fullTextQuery=going+concern&fullTextSort=date")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("id=\"free-text-search-details\" class=\"govuk-details\" open=\"open\"");
+				assertThat(body).contains("Acme,");
+				assertThat(body).contains("class=\"full-text-snippet\"");
+				assertThat(body).contains("<mark>going concern</mark>");
+				assertThat(body).contains("fullTextQuery=going+concern");
+			});
+
+		assertThat(fullTextSearchService.getLastSearchRequest().getEffectiveFullTextSort()).isEqualTo("date");
+
+		// CSV export uses OpenSearch results when free text query is active
+		restClient.get().uri("/export?fullTextQuery=going+concern")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(csv -> {
+				String[] lines = csv.stripTrailing().split("\\r?\\n");
+				assertThat(lines).hasSize(2);
+				assertThat(lines[1]).contains("01234567");
+			});
+	}
+
+	@Test
+	void freeTextSearchShowsFriendlyErrorWhenOpenSearchUnavailable() {
+		databaseManager.setFullTextSearchEnabled(true);
+		fullTextSearchService.setFailNextSearch(true);
+
+		restClient.get().uri("/?fullTextQuery=climate")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> assertThat(body).contains("Free text search is temporarily unavailable."));
 	}
 
 	private Filing sampleFcaFiling() {

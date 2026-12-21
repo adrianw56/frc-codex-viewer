@@ -51,6 +51,45 @@
         </form>
     </div>
     <div class="admin-container">
+        <h2 data-i18n="admin:index.fullTextSearch.header">Free Text Search (OpenSearch)</h2>
+        <p data-i18n="admin:index.fullTextSearch.description">Control whether free text searching across filing contents is enabled. When turned on, the Free text search block appears on the search page and filings are indexed into OpenSearch in the background. When turned off, the UI block is hidden and background indexing pauses while preserving existing OpenSearch data.</p>
+        <table>
+            <tr>
+                <th data-i18n="admin:index.fullTextSearch.statusLabel">OpenSearch Status</th>
+                <td>
+                    <span th:if="${!fullTextConfigured}" data-i18n="admin:index.fullTextSearch.statusNotConfigured">Not configured</span>
+                    <span th:if="${fullTextConfigured && fullTextHealthy}" style="color: #00703c; font-weight: bold;" data-i18n="admin:index.fullTextSearch.statusConnected">Connected</span>
+                    <span th:if="${fullTextConfigured && !fullTextHealthy}" style="color: #d4351c; font-weight: bold;" data-i18n="admin:index.fullTextSearch.statusUnavailable">Unavailable</span>
+                </td>
+            </tr>
+            <tr>
+                <th data-i18n="admin:index.fullTextSearch.documentsLabel">Documents in OpenSearch</th>
+                <td th:text="${fullTextOpenSearchDocCount}">0</td>
+            </tr>
+            <tr>
+                <th data-i18n="admin:index.fullTextSearch.coverageLabel">DB Full-Text Coverage</th>
+                <td>
+                    <span th:text="${fullTextIndexedCount}">0</span> / <span th:text="${totalIndexedFilings}">0</span>
+                    (<span th:text="${fullTextCoverageFormatted}">0.0%</span>)
+                    <div style="display:inline-block; width: 120px; height: 10px; background: #dee0e2; margin-left: 8px; vertical-align: middle;">
+                        <div th:style="|width: ${fullTextCoveragePercent}%; height: 100%; background: #00703c;|"></div>
+                    </div>
+                </td>
+            </tr>
+        </table>
+        <form method="post" action="/admin/full-text-search" style="margin-top: 0.75rem;">
+            <div style="margin-bottom: 0.75rem;">
+                <label>
+                    <input type="checkbox" name="enabled" value="true"
+                           th:checked="${fullTextEnabled}"
+                           th:disabled="${!fullTextConfigured}">
+                    <span data-i18n="admin:index.fullTextSearch.enable">Enable free text search</span>
+                </label>
+            </div>
+            <button type="submit" data-i18n="admin:index.fullTextSearch.save">Save Free Text Search Settings</button>
+        </form>
+    </div>
+    <div class="admin-container">
         <h2 data-i18n="admin:index.fcaSettings.header">FCA Filings</h2>
         <p data-i18n="admin:index.fcaSettings.description">Control whether FCA filings are enabled across search, viewing, downloading, and indexing. When turned off, no FCA filings are shown or accessible and no FCA API calls are made. Existing preprocessed FCA filings are kept aside and restored if turned back on.</p>
         <p><span data-i18n="admin:index.fcaSettings.storedCount">Stored FCA filings in database:</span> <strong th:text="${fcaFilingsCount}">0</strong></p>
@@ -63,6 +102,41 @@
                 </label>
             </div>
             <button type="submit" data-i18n="admin:index.fcaSettings.save">Save FCA Settings</button>
+        </form>
+    </div>
+    <div class="admin-container">
+        <h2 data-i18n="admin:index.importCutoff.header">Import Date Cutoff</h2>
+        <p data-i18n="admin:index.importCutoff.description">Prevent importing filings from before a specified date in the past and hide any already imported filings from before that date. Existing filings are preserved in the database and restored if the cutoff is cleared or moved earlier.</p>
+        <p th:if="${importCutoffSettings.isActive()}">
+            <span data-i18n="admin:index.importCutoff.hiddenCount">Stored filings currently hidden by cutoff:</span>
+            <strong th:text="${cutoffHiddenCount}">0</strong>
+        </p>
+        <form method="post" action="/admin/import-cutoff">
+            <div style="margin-bottom: 0.75rem;">
+                <label for="importCutoffDate" data-i18n="admin:index.importCutoff.dateLabel" style="display: block; margin-bottom: 0.25rem;">Cutoff Date (leave blank to disable)</label>
+                <input id="importCutoffDate" type="date" name="cutoffDate"
+                       th:value="${importCutoffDateValue}"
+                       th:attr="max=${importCutoffMaxDate}">
+            </div>
+            <fieldset style="border: none; padding: 0; margin: 0 0 0.75rem 0;">
+                <legend data-i18n="admin:index.importCutoff.scopeLabel" style="font-weight: bold; margin-bottom: 0.25rem;">Apply Cutoff To</legend>
+                <div style="margin-bottom: 0.35rem;">
+                    <label>
+                        <input type="radio" name="applyToDocumentDate" value="false"
+                               th:checked="${!importCutoffSettings.applyToDocumentDate()}">
+                        <span data-i18n="admin:index.importCutoff.scopeFilingOnly">Filing date only</span>
+                    </label>
+                </div>
+                <div>
+                    <label>
+                        <input type="radio" name="applyToDocumentDate" value="true"
+                               th:checked="${importCutoffSettings.applyToDocumentDate()}">
+                        <span data-i18n="admin:index.importCutoff.scopeFilingAndDocument">Both filing date and document date (filings without a document date are checked by filing date only)</span>
+                    </label>
+                </div>
+            </fieldset>
+            <button type="submit" data-i18n="admin:index.importCutoff.save">Save Cutoff Settings</button>
+            <button th:if="${importCutoffSettings.isActive()}" type="submit" name="clear" value="true" style="margin-left: 0.5rem;" data-i18n="admin:index.importCutoff.clear">Clear Cutoff</button>
         </form>
     </div>
     <div class="admin-container">
@@ -159,6 +233,26 @@
                 <th data-i18n="admin:index.configuration.fca.searchApiUrl">FCA Search API URL</th>
                 <td th:text="${fcaSearchApiUrl}">N/A</td>
             </tr>
+            <tr>
+                <th data-i18n="admin:index.configuration.fullText.enabled">Free Text Search Enabled</th>
+                <td th:text="${fullTextEnabled}">false</td>
+            </tr>
+            <tr>
+                <th data-i18n="admin:index.configuration.fullText.endpointUrl">OpenSearch Endpoint URL</th>
+                <td th:text="${fullTextEndpointUrl}">Not configured</td>
+            </tr>
+            <tr>
+                <th data-i18n="admin:index.configuration.fullText.indexName">OpenSearch Index Name</th>
+                <td th:text="${fullTextIndexName}">filings_full_text</td>
+            </tr>
+            <tr>
+                <th data-i18n="admin:index.configuration.importCutoff.date">Import Cutoff Date</th>
+                <td th:text="${importCutoffSettings.isActive() ? importCutoffDateValue : 'Not set'}">Not set</td>
+            </tr>
+            <tr>
+                <th data-i18n="admin:index.configuration.importCutoff.scope">Import Cutoff Scope</th>
+                <td th:text="${!importCutoffSettings.isActive() ? 'N/A' : (importCutoffSettings.applyToDocumentDate() ? 'Filing date and document date' : 'Filing date only')}">N/A</td>
+            </tr>
         </table>
     </div>
 </div>
@@ -181,6 +275,12 @@
             <h4 data-i18n="admin:index.tools.resetAll.header">Reimport All Filings</h4>
             <p data-i18n="admin:index.tools.resetAll.description">Resets all non-deleted filings to pending so the processor re-extracts all indexed fields.</p>
             <button type="submit" data-i18n="admin:index.tools.resetAll.button">Reimport All</button>
+        </form>
+        <form class="admin-container" method="post" action="/admin/full-text-search/reindex"
+              onsubmit="return confirm('Mark all filings to be reindexed into OpenSearch?');">
+            <h4 data-i18n="admin:index.tools.reindexFullText.header">Reindex Full Text</h4>
+            <p data-i18n="admin:index.tools.reindexFullText.description">Clears full-text indexing markers so filings are re-extracted and reindexed into OpenSearch when enabled.</p>
+            <button type="submit" data-i18n="admin:index.tools.reindexFullText.button">Reindex Full Text</button>
         </form>
     </div>
 </div>

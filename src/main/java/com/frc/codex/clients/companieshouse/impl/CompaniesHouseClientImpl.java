@@ -32,6 +32,7 @@ import com.frc.codex.clients.companieshouse.CompaniesHouseFiling;
 import com.frc.codex.clients.companieshouse.CompaniesHouseRateLimiter;
 import com.frc.codex.clients.companieshouse.FilingFormat;
 import com.frc.codex.clients.companieshouse.FilingUrl;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.RegistryCode;
 
@@ -133,6 +134,14 @@ public class CompaniesHouseClientImpl implements CompaniesHouseClient {
 	}
 
 	public List<NewFilingRequest> getCompanyFilings(String companyNumber, String companyName) throws JacksonException {
+		return getCompanyFilings(companyNumber, companyName, null);
+	}
+
+	public List<NewFilingRequest> getCompanyFilings(
+			String companyNumber,
+			String companyName,
+			ImportCutoffSettings importCutoffSettings
+	) throws JacksonException {
 		throwExceptionIfDisabled();
 		List<NewFilingRequest> filings = new ArrayList<>();
 		int index = 0;
@@ -157,6 +166,9 @@ public class CompaniesHouseClientImpl implements CompaniesHouseClient {
 				}
 				LocalDateTime filingDate = parseDate(item.get("date"));
 				LocalDateTime documentDate = parseDate(item.get("action_date"));
+				if (importCutoffSettings != null && importCutoffSettings.isExcluded(filingDate, documentDate)) {
+					continue;
+				}
 				String externalFilingId = item.get("transaction_id").asText();
 				FilingUrl filingUrl = getCompanyFilingUrl(item);
 

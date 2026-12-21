@@ -26,6 +26,8 @@ public class FilingResultRequest {
 	private final String oimDirectory;
 	private final String stubViewerUrl;
 	private final boolean metadataOnly;
+	private final boolean fullTextOnly;
+	private final String fullText;
 	private final boolean success;
 	private final Double totalProcessingTime;
 	private final Long totalUploadedBytes;
@@ -50,6 +52,8 @@ public class FilingResultRequest {
 		this.oimDirectory = builder.oimDirectory;
 		this.stubViewerUrl = builder.stubViewerUrl;
 		this.metadataOnly = builder.metadataOnly;
+		this.fullTextOnly = builder.fullTextOnly;
+		this.fullText = builder.fullText;
 		this.success = builder.success;
 		this.totalProcessingTime = builder.totalProcessingTime;
 		this.totalUploadedBytes = builder.totalUploadedBytes;
@@ -150,6 +154,14 @@ public class FilingResultRequest {
 		return metadataOnly;
 	}
 
+	public boolean isFullTextOnly() {
+		return fullTextOnly;
+	}
+
+	public String getFullText() {
+		return fullText;
+	}
+
 	public boolean isSuccess() {
 		return success;
 	}
@@ -171,6 +183,8 @@ public class FilingResultRequest {
 		private String oimDirectory;
 		private String stubViewerUrl;
 		private boolean metadataOnly;
+		private boolean fullTextOnly;
+		private String fullText;
 		private boolean success;
 		private Double totalProcessingTime;
 		private Long totalUploadedBytes;
@@ -277,6 +291,8 @@ public class FilingResultRequest {
 
 		public Builder json(JsonNode jsonNode) {
 			boolean metadataOnly = jsonNode.has("MetadataOnly") && jsonNode.get("MetadataOnly").asBoolean(false);
+			boolean fullTextOnly = jsonNode.has("FullTextOnly") && jsonNode.get("FullTextOnly").asBoolean(false);
+			boolean lightweight = metadataOnly || fullTextOnly;
 			boolean success = Objects.equals(jsonNode.get("Success").asText(), "true");
 			String error = null;
 			String filename = null;
@@ -288,7 +304,7 @@ public class FilingResultRequest {
 			String documentDate = null;
 			if (!success) {
 				error = jsonNode.get("Error").asText();
-			} else if (!metadataOnly) {
+			} else if (!lightweight) {
 				filename = jsonNode.get("Filename").asText();
 				oimDirectory = jsonNode.get("OimDirectory").asText(null);
 				viewerEntrypoint = jsonNode.get("ViewerEntrypoint").asText();
@@ -298,7 +314,7 @@ public class FilingResultRequest {
 						.serviceVersion(jsonNode.get("ServiceVersion").asText(null))
 						.build();
 			}
-			if (!metadataOnly) {
+			if (!lightweight) {
 				companyName = jsonNode.get("CompanyName").asText();
 				companyName = companyName == null ? null : companyName.toUpperCase();
 				companyNumber = jsonNode.get("CompanyNumber").asText();
@@ -307,7 +323,10 @@ public class FilingResultRequest {
 				}
 			}
 			UUID filingId = UUID.fromString(Objects.requireNonNull(jsonNode.get("FilingId").asText()));
-			String logs = jsonNode.get("Logs").asText();
+			String logs = jsonNode.has("Logs") && !jsonNode.get("Logs").isNull() ? jsonNode.get("Logs").asText() : "";
+			String fullText = jsonNode.has("FullText") && !jsonNode.get("FullText").isNull()
+					? jsonNode.get("FullText").asText()
+					: null;
 			downloadTime = getDouble(jsonNode, "DownloadTime");
 			totalProcessingTime = getDouble(jsonNode, "TotalProcessingTime");
 			totalUploadedBytes = getLong(jsonNode, "TotalUploadedBytes");
@@ -331,6 +350,8 @@ public class FilingResultRequest {
 					.stubViewerUrl(viewerEntrypoint)
 					.generationVersioning(generationVersioning)
 					.metadataOnly(metadataOnly)
+					.fullTextOnly(fullTextOnly)
+					.fullText(fullText)
 					.success(success);
 		}
 
@@ -361,6 +382,16 @@ public class FilingResultRequest {
 
 		public Builder metadataOnly(boolean metadataOnly) {
 			this.metadataOnly = metadataOnly;
+			return this;
+		}
+
+		public Builder fullTextOnly(boolean fullTextOnly) {
+			this.fullTextOnly = fullTextOnly;
+			return this;
+		}
+
+		public Builder fullText(String fullText) {
+			this.fullText = fullText;
 			return this;
 		}
 

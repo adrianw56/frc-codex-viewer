@@ -18,6 +18,7 @@ import com.frc.codex.clients.companieshouse.CompaniesHouseClient;
 import com.frc.codex.clients.companieshouse.CompaniesHouseCompany;
 import com.frc.codex.clients.companieshouse.RateLimitException;
 import com.frc.codex.model.Company;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.NewFilingRequest;
 
 @Component
@@ -68,9 +69,10 @@ public class CompaniesHouseCompaniesIndexerImpl implements CompaniesHouseCompani
 			databaseManager.updateCompany(updateCompany);
 		}
 		LOG.info("Retrieving filings for company {}.", companyNumber);
+		ImportCutoffSettings cutoffSettings = databaseManager.getImportCutoffSettings();
 		List<NewFilingRequest> filings;
 		try {
-			filings = companiesHouseClient.getCompanyFilings(companyNumber, companyName);
+			filings = companiesHouseClient.getCompanyFilings(companyNumber, companyName, cutoffSettings);
 		} catch (RateLimitException e) {
 			LOG.warn("Rate limit exceeded while retrieving CH filing history. Resuming later.", e);
 			return;
@@ -79,6 +81,11 @@ public class CompaniesHouseCompaniesIndexerImpl implements CompaniesHouseCompani
 		for (NewFilingRequest filing : filings) {
 			if (!continueCallback.get()) {
 				break;
+			}
+			ImportCutoffSettings currentCutoff = databaseManager.getImportCutoffSettings();
+			if (currentCutoff != null && currentCutoff.isExcluded(filing)) {
+				LOG.debug("Skipping CH filing before import cutoff: {}", filing.getDownloadUrl());
+				continue;
 			}
 			if (databaseManager.filingExists(filing.getRegistryCode(), filing.getExternalFilingId())) {
 				LOG.info("Skipping existing filing: {}", filing.getDownloadUrl());

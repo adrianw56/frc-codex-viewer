@@ -14,7 +14,7 @@ To build and test:
 As standalone application: Receives jobs from an SQS queue, processes them,
 publishes the result assets to S3, and pushes a notification to another SQS queue.
 
-As AWS Lambda function: Supports two invocation modes:
+As AWS Lambda function: Supports three invocation modes:
 - **Full processing (`"metadata_only": false`, default):** Runs Arelle to generate the
   iXBRL viewer and OIM (xBRL-CSV / xBRL-JSON) packages, uploads assets to S3, and returns
   extracted filing metadata in the invocation response.
@@ -22,7 +22,12 @@ As AWS Lambda function: Supports two invocation modes:
   the five searchable UK taxonomy fields (`EntityDormantTruefalse`,
   `AccountingStandardsApplied`, `AccountsStatusAuditedOrUnaudited`, `AccountsType`, and
   `LegalFormEntity`) directly from the XHTML/ZIP package without invoking Arelle or
-  uploading to S3.
+  uploading to S3. When `"include_full_text": true` is also passed (while Free Text Search
+  is enabled), plain text is extracted from the same download in a single pass.
+- **Full-text-only extraction (`"full_text_only": true`):** Downloads an already
+  metadata-indexed filing and strips HTML/XBRL markup (excluding scripts, styles, and
+  `ix:header`/`ix:hidden` metadata blocks) to return normalized plain text for OpenSearch
+  backfill indexing.
 
 > [!NOTE]
 > The Lambda Docker image pre-seeds Arelle's bundled XBRL schemas into
@@ -155,6 +160,29 @@ npx playwright show-report playwright/artifacts/report
   values) and **Unknown** (missing/blank values). Individual fields can be toggled on or
   off from the Admin dashboard.
 
+### Free Text Search (OpenSearch)
+An optional, self-contained OpenSearch module (`com.frc.codex.fulltext`) enables full-text
+searching across the contents of indexed iXBRL filings:
+- **Frontend UI:** Appears in its own collapsible **Free text search** block above
+  **Advanced search** when enabled in `/admin` (disabled by default until `OPENSEARCH_URL`
+  is configured and turned on). Includes an info tooltip documenting query syntax
+  (`simple_query_string`: `"exact phrase"`, `prefix*` wildcards, `+require`, `-exclude`,
+  `term1 | term2`, `(grouping)`, and English stemming) and a **Sort results by** selector
+  (**Relevance** by default, or **Date Filed (newest first)**).
+- **Combined filtering & highlighting:** OpenSearch stores extracted plain text alongside
+  the filterable filing metadata (`company_name`, `company_number`, `registry_code`,
+  dates, and the five taxonomy facets) with `best_compression` and `offsets`, enabling
+  fast combined filtering, exact total hit counts, pagination, CSV export (`/export`), and
+  sanitized `<mark>`-highlighted matching text excerpts under each result.
+- **Background indexing & rate-limit protection:** Newly discovered filings extract
+  metadata and plain text in a single Lambda download; an independent scheduled backfill
+  worker (`FullTextIndexerImpl`) indexes previously metadata-indexed filings (`full_text_indexed_at IS NULL`)
+  while pacing Companies House downloads and entering a 15-minute cooldown immediately if
+  an upstream `403`/`429` rate-limit response occurs.
+- **Local Docker setup:** `dev/compose.yml` includes a single-node local `opensearch`
+  container (`127.0.0.1:9200`). See `dev/compose-local.yml.example` for persisting the
+  OpenSearch index across restarts.
+
 ### CSV Export
 Search results can be downloaded as a CSV file via `GET /export` (using the **Export
 results as CSV** link on the results page). Exports stream up to 50,000 matching filings
@@ -185,6 +213,11 @@ Admin dashboard capabilities include:
 - **Frontend Search Fields:** Toggles which fields appear in the frontend Advanced search
   section (persisted in `search_field_settings`; disables the section entirely if all
   fields are unchecked).
+- **Free Text Search (OpenSearch)** (`POST /admin/full-text-search`): Toggles free text
+  search on or off (disabled by default; persisted in `full_text_search_settings`) and
+  displays OpenSearch connection status, indexed document count, and database full-text
+  coverage. Turning it off hides the frontend block and pauses background full-text
+  indexing while preserving existing OpenSearch data.
 - **FCA Filings** (`POST /admin/fca-settings`): Toggles FCA filings on or off (enabled by
   default; persisted in `fca_settings`). When turned off:
   - No FCA filings are returned in search results or CSV exports, and the Registry
@@ -206,7 +239,8 @@ Admin dashboard capabilities include:
   When running in Docker, bind-mount the host folder read-only into `frc-codex-server`
   (see `dev/compose-local.yml.example`) and enter the in-container path.
 - **Configuration:** Displays active Companies House (including Daily, Monthly, Historic,
-  and Local archive settings) and FCA settings (including whether FCA filings are enabled).
+  and Local archive settings), FCA settings (including whether FCA filings are enabled),
+  and OpenSearch full-text search settings.
 - **Admin Tools:**
   - **Queue Company Number** (`POST /admin/company/queue`): Queues or re-queues a Companies
     House company number so the indexer fetches its full accounts filing history.
@@ -215,6 +249,9 @@ Admin dashboard capabilities include:
   - **Reimport All Filings** (`POST /admin/filing/reset-all`): Resets all active
     non-deleted filings to `pending` and clears extracted taxonomy metadata so they are
     re-indexed (preserves kept-aside FCA filings when FCA filings are disabled).
+  - **Reindex Full Text** (`POST /admin/full-text-search/reindex`): Clears
+    `full_text_indexed_at` on all non-deleted filings so they are re-extracted and
+    reindexed into OpenSearch when free text search is enabled.
 
 ## Key Configuration Environment Variables
 
@@ -226,6 +263,10 @@ Admin dashboard capabilities include:
 | `ENABLE_INDEXING_DAILY_ARCHIVES` | `false` | Enables Companies House daily archive discovery. |
 | `ENABLE_INDEXING_MONTHLY_ARCHIVES` | `false` | Enables Companies House monthly archive discovery. |
 | `ENABLE_INDEXING_ARCHIVE_ARCHIVES` | `false` | Enables Companies House historic archive discovery. |
+| `OPENSEARCH_URL` | `""` | Base URL for OpenSearch (e.g. `http://opensearch.localhost:9200`). Leave blank to disable OpenSearch integration. |
+| `OPENSEARCH_INDEX_NAME` | `filings_full_text` | OpenSearch index name used for full-text filing documents. |
+| `OPENSEARCH_USERNAME` | `""` | Optional Basic Auth username for OpenSearch. |
+| `OPENSEARCH_PASSWORD` | `""` | Optional Basic Auth password for OpenSearch. |
 
 ## Linting with Ruff
 

@@ -8,6 +8,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -33,7 +34,12 @@ import com.frc.codex.model.SearchFieldOption;
 import com.frc.codex.model.SearchFilingsResult;
 import com.frc.codex.properties.FilingIndexProperties;
 import com.frc.codex.database.DatabaseManager;
+import com.frc.codex.fulltext.FullTextHit;
+import com.frc.codex.fulltext.FullTextSearchException;
+import com.frc.codex.fulltext.FullTextSearchResult;
+import com.frc.codex.fulltext.FullTextSearchService;
 import com.frc.codex.model.Filing;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.SearchFilingsRequest;
 import com.frc.codex.model.SurveyRequest;
 import com.frc.codex.support.SupportManager;
@@ -48,6 +54,8 @@ public class HomeController {
 	private static final int EXPORT_MAX_ROWS = 50_000;
 	private static final Set<String> SEARCH_PARAM_NAMES = Set.of(
 			"searchText",
+			"fullTextQuery",
+			"fullTextSort",
 			"pageNumber",
 			"minDocumentDateDay",
 			"minDocumentDateMonth",
@@ -75,6 +83,7 @@ public class HomeController {
 			"legalFormEntityFilter"
 	);
 	private static final DateTimeFormatter EXPORT_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+	private static final DateTimeFormatter CUTOFF_DISPLAY_DATE_FORMAT = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.UK);
 	private static final String[] EXPORT_HEADERS = {
 			"Company Name",
 			"Company Number",
@@ -89,16 +98,19 @@ public class HomeController {
 			"Viewer Link"
 	};
 	private final DatabaseManager databaseManager;
+	private final FullTextSearchService fullTextSearchService;
 	private final int searchMaximumPages;
 	private final int searchPageSize;
 	private final SupportManager supportManager;
 
 	public HomeController(
 			DatabaseManager databaseManager,
+			FullTextSearchService fullTextSearchService,
 			FilingIndexProperties properties,
 			SupportManager supportManager
 	) {
 		this.databaseManager = databaseManager;
+		this.fullTextSearchService = fullTextSearchService;
 		this.searchMaximumPages = properties.searchMaximumPages();
 		this.searchPageSize = properties.searchPageSize();
 		this.supportManager = supportManager;
@@ -167,8 +179,21 @@ public class HomeController {
 	) throws Exception {
 		ModelAndView model = new ModelAndView("index");
 		boolean fcaFilingsEnabled = databaseManager.isFcaFilingsEnabled();
+		ImportCutoffSettings importCutoffSettings = databaseManager.getImportCutoffSettings();
+		if (importCutoffSettings == null) {
+			importCutoffSettings = ImportCutoffSettings.disabled();
+		}
 		if (!fcaFilingsEnabled && (searchFilingsRequest.getRegistryCode() == null || searchFilingsRequest.getRegistryCode().isEmpty())) {
 			searchFilingsRequest.setRegistryCode(RegistryCode.COMPANIES_HOUSE.getCode());
+		}
+		boolean fullTextSearchEnabled = fullTextSearchService != null && fullTextSearchService.isEnabled();
+		if (!fullTextSearchEnabled) {
+			searchFilingsRequest.setFullTextQuery(null);
+			searchFilingsRequest.setFullTextSort(null);
+		}
+		boolean fullTextSearchActive = fullTextSearchEnabled && searchFilingsRequest.hasFullTextQuery();
+		if (fullTextSearchActive && (searchFilingsRequest.getFullTextSort() == null || searchFilingsRequest.getFullTextSort().isBlank())) {
+			searchFilingsRequest.setFullTextSort(SearchFilingsRequest.FULL_TEXT_SORT_RELEVANCE);
 		}
 		Map<String, Boolean> searchFieldSettings = databaseManager.getSearchFieldSettings();
 		boolean anyAdvancedSearchEnabled = searchFieldSettings.values().stream().anyMatch(Boolean.TRUE::equals);
@@ -239,6 +264,7 @@ public class HomeController {
 		}
 		searchFilingsRequest.setPageNumber(clampedPageNumber);
 		List<Filing> filings;
+		Map<UUID, String> fullTextSnippets = new LinkedHashMap<>();
 		long filingsCount = 0;
 		String message = null;
 		if (!hasSearchParameters(request.getParameterMap())) {
@@ -247,17 +273,56 @@ public class HomeController {
 		} else {
 			LOG.info("[ANALYTICS] SEARCH");
 			try {
-				filingsCount = databaseManager.getFilingsCount(searchFilingsRequest);
-				long calculatedLastPage = filingsCount == 0 ? 1 : (filingsCount + this.searchPageSize - 1) / this.searchPageSize;
-				int maxAllowedPage = this.searchMaximumPages > 0
-						? (int) Math.min(this.searchMaximumPages, calculatedLastPage)
-						: (int) Math.min(Integer.MAX_VALUE, calculatedLastPage);
-				searchFilingsRequest.setPageNumber(Math.min(clampedPageNumber, Math.max(1, maxAllowedPage)));
-				filings = databaseManager.searchFilings(searchFilingsRequest);
+				if (fullTextSearchActive) {
+					validateSearchDates(searchFilingsRequest, documentDateEnabled);
+					FullTextSearchResult ftResult = fullTextSearchService.search(
+							searchFilingsRequest,
+							fcaFilingsEnabled,
+							searchFieldSettings,
+							importCutoffSettings
+					);
+					filingsCount = ftResult.totalHits();
+					long calculatedLastPage = filingsCount == 0 ? 1 : (filingsCount + this.searchPageSize - 1) / this.searchPageSize;
+					int maxAllowedPage = this.searchMaximumPages > 0
+							? (int) Math.min(this.searchMaximumPages, calculatedLastPage)
+							: (int) Math.min(Integer.MAX_VALUE, calculatedLastPage);
+					int adjustedPage = Math.min(clampedPageNumber, Math.max(1, maxAllowedPage));
+					if (adjustedPage != clampedPageNumber) {
+						searchFilingsRequest.setPageNumber(adjustedPage);
+						ftResult = fullTextSearchService.search(
+								searchFilingsRequest,
+								fcaFilingsEnabled,
+								searchFieldSettings,
+								importCutoffSettings
+						);
+						filingsCount = ftResult.totalHits();
+					}
+					List<UUID> hitIds = new ArrayList<>(ftResult.hits().size());
+					for (FullTextHit hit : ftResult.hits()) {
+						hitIds.add(hit.filingId());
+						if (hit.snippetHtml() != null && !hit.snippetHtml().isBlank()) {
+							fullTextSnippets.put(hit.filingId(), hit.snippetHtml());
+						}
+					}
+					filings = databaseManager.getFilingsByIds(hitIds);
+				} else {
+					filingsCount = databaseManager.getFilingsCount(searchFilingsRequest);
+					long calculatedLastPage = filingsCount == 0 ? 1 : (filingsCount + this.searchPageSize - 1) / this.searchPageSize;
+					int maxAllowedPage = this.searchMaximumPages > 0
+							? (int) Math.min(this.searchMaximumPages, calculatedLastPage)
+							: (int) Math.min(Integer.MAX_VALUE, calculatedLastPage);
+					searchFilingsRequest.setPageNumber(Math.min(clampedPageNumber, Math.max(1, maxAllowedPage)));
+					filings = databaseManager.searchFilings(searchFilingsRequest);
+				}
 			} catch (DateTimeException e) {
 				filingsCount = 0;
 				filings = List.of();
 				message = e.getMessage();
+			} catch (FullTextSearchException e) {
+				LOG.error("Free text search failed: {}", e.getMessage(), e);
+				filingsCount = 0;
+				filings = List.of();
+				message = "Free text search is temporarily unavailable. Please try again later or clear the free text query.";
 			}
 			if (filings.isEmpty()) {
 				if (message == null) {
@@ -283,9 +348,27 @@ public class HomeController {
 		model.addObject("searchFieldSettings", searchFieldSettings);
 		model.addObject("anyAdvancedSearchEnabled", anyAdvancedSearchEnabled);
 		model.addObject("advancedSearchOpen", advancedSearchOpen);
+		model.addObject("fullTextSearchEnabled", fullTextSearchEnabled);
+		model.addObject("fullTextSearchOpen", fullTextSearchActive);
+		model.addObject("fullTextSearchActive", fullTextSearchActive);
+		model.addObject("fullTextSnippets", fullTextSnippets);
 		model.addObject("fieldOptions", fieldOptions);
 		model.addObject("fcaFilingsEnabled", fcaFilingsEnabled);
+		model.addObject("importCutoffSettings", importCutoffSettings);
+		model.addObject(
+				"importCutoffDateFormatted",
+				importCutoffSettings.isActive() ? CUTOFF_DISPLAY_DATE_FORMAT.format(importCutoffSettings.cutoffDate()) : null
+		);
 		return model;
+	}
+
+	private void validateSearchDates(SearchFilingsRequest searchFilingsRequest, boolean documentDateEnabled) {
+		searchFilingsRequest.getMinFilingDate();
+		searchFilingsRequest.getMaxFilingDate();
+		if (documentDateEnabled) {
+			searchFilingsRequest.getMinDocumentDate();
+			searchFilingsRequest.getMaxDocumentDate();
+		}
 	}
 
 	private boolean hasSearchParameters(Map<String, String[]> parameterMap) {
@@ -329,18 +412,23 @@ public class HomeController {
 	) {
 		LOG.info("[ANALYTICS] EXPORT_CSV");
 		boolean fcaFilingsEnabled = databaseManager.isFcaFilingsEnabled();
+		ImportCutoffSettings importCutoffSettings = databaseManager.getImportCutoffSettings();
+		final ImportCutoffSettings effectiveCutoffSettings = importCutoffSettings == null
+				? ImportCutoffSettings.disabled()
+				: importCutoffSettings;
 		if (!fcaFilingsEnabled && (searchFilingsRequest.getRegistryCode() == null || searchFilingsRequest.getRegistryCode().isEmpty())) {
 			searchFilingsRequest.setRegistryCode(RegistryCode.COMPANIES_HOUSE.getCode());
 		}
+		boolean fullTextSearchEnabled = fullTextSearchService != null && fullTextSearchService.isEnabled();
+		if (!fullTextSearchEnabled) {
+			searchFilingsRequest.setFullTextQuery(null);
+			searchFilingsRequest.setFullTextSort(null);
+		}
+		boolean fullTextSearchActive = fullTextSearchEnabled && searchFilingsRequest.hasFullTextQuery();
 		Map<String, Boolean> searchFieldSettings = databaseManager.getSearchFieldSettings();
 		boolean documentDateEnabled = Boolean.TRUE.equals(searchFieldSettings.get(SearchFieldKey.DOCUMENT_DATE.getKey()));
 		try {
-			searchFilingsRequest.getMinFilingDate();
-			searchFilingsRequest.getMaxFilingDate();
-			if (documentDateEnabled) {
-				searchFilingsRequest.getMinDocumentDate();
-				searchFilingsRequest.getMaxDocumentDate();
-			}
+			validateSearchDates(searchFilingsRequest, documentDateEnabled);
 		} catch (DateTimeException e) {
 			return ResponseEntity.badRequest()
 					.contentType(MediaType.TEXT_PLAIN)
@@ -349,6 +437,22 @@ public class HomeController {
 
 		searchFilingsRequest.setStatus(null);
 		searchFilingsRequest.setPageSize(EXPORT_BATCH_SIZE);
+		if (fullTextSearchActive) {
+			try {
+				searchFilingsRequest.setPageNumber(1);
+				fullTextSearchService.search(
+						searchFilingsRequest,
+						fcaFilingsEnabled,
+						searchFieldSettings,
+						effectiveCutoffSettings
+				);
+			} catch (FullTextSearchException e) {
+				LOG.error("Free text CSV export failed: {}", e.getMessage(), e);
+				return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+						.contentType(MediaType.TEXT_PLAIN)
+						.body(out -> out.write("Free text search is temporarily unavailable.".getBytes(StandardCharsets.UTF_8)));
+			}
+		}
 		final String baseUrl = ServletUriComponentsBuilder.fromContextPath(request).build().toUriString();
 
 		StreamingResponseBody body = outputStream -> {
@@ -358,7 +462,19 @@ public class HomeController {
 				int exportedRows = 0;
 				while (exportedRows < EXPORT_MAX_ROWS) {
 					searchFilingsRequest.setPageNumber(pageNumber);
-					List<Filing> batch = databaseManager.searchFilings(searchFilingsRequest);
+					List<Filing> batch;
+					if (fullTextSearchActive) {
+						FullTextSearchResult ftResult = fullTextSearchService.search(
+								searchFilingsRequest,
+								fcaFilingsEnabled,
+								searchFieldSettings,
+								effectiveCutoffSettings
+						);
+						List<UUID> ids = ftResult.hits().stream().map(FullTextHit::filingId).toList();
+						batch = databaseManager.getFilingsByIds(ids);
+					} else {
+						batch = databaseManager.searchFilings(searchFilingsRequest);
+					}
 					if (batch.isEmpty()) {
 						break;
 					}

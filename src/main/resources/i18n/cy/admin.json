@@ -55,7 +55,16 @@
         "enabled": "Ffeiliau FCA wedi'u Galluogi",
         "searchApiUrl": "URL FCA Search API"
       },
-      "header": "Cyfluniad"
+      "fullText": {
+        "enabled": "Chwilio Testun Rhydd wedi'i Alluogi",
+        "endpointUrl": "URL Pwynt Terfyn OpenSearch",
+        "indexName": "Enw Mynegai OpenSearch"
+      },
+      "header": "Cyfluniad",
+      "importCutoff": {
+        "date": "Dyddiad Terfyn Mewnforio",
+        "scope": "Cwmpas Terfyn Mewnforio"
+      }
     },
     "fcaSettings": {
       "description": "Rheoli a yw ffeiliau FCA wedi'u galluogi ar draws chwilio, gweld, lawrlwytho a mynegeio. Pan fyddant wedi'u diffodd, ni ddangosir nac ni cheir mynediad at unrhyw ffeiliau FCA ac ni wneir unrhyw alwadau API FCA. Cedwir ffeiliau FCA presennol sydd wedi'u rhag-brosesu o'r neilltu a'u hadfer os cânt eu troi yn ôl ymlaen.",
@@ -63,6 +72,29 @@
       "header": "Ffeiliau FCA",
       "save": "Cadw Gosodiadau FCA",
       "storedCount": "Ffeiliau FCA wedi'u storio yn y gronfa ddata:"
+    },
+    "fullTextSearch": {
+      "coverageLabel": "Cwmpas Testun Llawn y Gronfa Ddata",
+      "description": "Rheoli a yw chwilio testun rhydd ar draws cynnwys ffeiliau wedi'i alluogi. Pan gaiff ei droi ymlaen, mae'r bloc Chwilio testun rhydd yn ymddangos ar y dudalen chwilio ac mae ffeiliau'n cael eu mynegeio i OpenSearch yn y cefndir. Pan gaiff ei ddiffodd, mae'r bloc yn cael ei guddio ac mae mynegeio'n seibio wrth gadw data OpenSearch presennol.",
+      "documentsLabel": "Dogfennau yn OpenSearch",
+      "enable": "Galluogi chwilio testun rhydd",
+      "header": "Chwilio Testun Rhydd (OpenSearch)",
+      "save": "Cadw Gosodiadau Chwilio Testun Rhydd",
+      "statusConnected": "Wedi cysylltu",
+      "statusLabel": "Statws OpenSearch",
+      "statusNotConfigured": "Heb ei ffurfweddu",
+      "statusUnavailable": "Ddim ar gael"
+    },
+    "importCutoff": {
+      "clear": "Clirio Terfyn",
+      "dateLabel": "Dyddiad Terfyn (gadewch yn wag i analluogi)",
+      "description": "Atal mewnforio ffeiliau o cyn dyddiad penodol yn y gorffennol a chuddio unrhyw ffeiliau a fewnforiwyd eisoes o cyn y dyddiad hwnnw. Cedwir ffeiliau presennol yn y gronfa ddata a'u hadfer os caiff y terfyn ei glirio neu ei symud yn gynharach.",
+      "header": "Dyddiad Terfyn Mewnforio",
+      "hiddenCount": "Ffeiliau wedi'u storio sydd wedi'u cuddio gan y terfyn ar hyn o bryd:",
+      "save": "Cadw Gosodiadau Terfyn",
+      "scopeFilingAndDocument": "Dyddiad ffeilio a dyddiad y ddogfen (gwirir ffeiliau heb ddyddiad dogfen yn ôl dyddiad ffeilio yn unig)",
+      "scopeFilingOnly": "Dyddiad ffeilio yn unig",
+      "scopeLabel": "Cymhwyso Terfyn I"
     },
     "indexedFields": {
       "blank": "Gwag",
@@ -105,6 +137,11 @@
         "description": "Mae'n rhoi rhif cwmni yn y ciw fel bod mynegeiydd Companies House yn nôl ei hanes ffeilio cyfrifon llawn.",
         "header": "Rhoi Rhif Cwmni yn y Ciw",
         "placeholder": "Rhif cwmni (e.e. 00324341)"
+      },
+      "reindexFullText": {
+        "button": "Ail-fynegeio Testun Llawn",
+        "description": "Yn clirio marcwyr mynegeio testun llawn fel bod ffeiliau'n cael eu hail-echdynnu a'u hail-fynegeio i OpenSearch pan gaiff ei alluogi.",
+        "header": "Ail-fynegeio Testun Llawn"
       },
       "reset": {
         "button": "Ailosod",

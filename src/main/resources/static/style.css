@@ -247,6 +247,45 @@ header a:hover {
     left: 0;
 }
 
+.index-link .index-tooltip.index-tooltip-wide {
+    width: 340px;
+    max-width: 85vw;
+    font-weight: normal;
+    line-height: 1.45;
+    font-size: 0.9rem;
+}
+
+.full-text-snippet {
+    margin-top: 0.75rem;
+    padding: 0.65rem 0.85rem;
+    border-left: 4px solid #1d70b8;
+    background: #f3f2f1;
+    border-radius: 2px;
+}
+
+.full-text-snippet__label {
+    font-weight: bold;
+    font-size: 0.8em;
+    text-transform: uppercase;
+    color: #505a5f;
+    margin-bottom: 0.25rem;
+}
+
+.full-text-snippet__text {
+    margin: 0;
+    font-size: 0.95rem;
+    line-height: 1.45;
+    color: #0b0c0c;
+    overflow-wrap: anywhere;
+}
+
+.full-text-snippet mark {
+    background: #ffdd00;
+    color: #0b0c0c;
+    padding: 0 2px;
+    border-radius: 2px;
+}
+
 .index-link:hover .index-tooltip {
     display: block;
 }
@@ -375,4 +414,22 @@ html.dark-mode {
     background: #323232;
     color: #efefef;
     border-color: #efefef
+}
+
+.dark-mode .full-text-snippet {
+    background: #2b2e30;
+    border-left-color: #76ade8;
+}
+
+.dark-mode .full-text-snippet__label {
+    color: #ababab;
+}
+
+.dark-mode .full-text-snippet__text {
+    color: #efefef;
+}
+
+.dark-mode .full-text-snippet mark {
+    background: #b58900;
+    color: #ffffff;
 }

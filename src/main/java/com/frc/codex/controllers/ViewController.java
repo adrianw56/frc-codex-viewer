@@ -33,11 +33,13 @@ import org.springframework.web.servlet.ModelAndView;
 
 import com.frc.codex.clients.companieshouse.FilingFormat;
 import com.frc.codex.database.DatabaseManager;
+import com.frc.codex.fulltext.FullTextSearchService;
 import com.frc.codex.indexer.LambdaManager;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingPayload;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.OimFormat;
 import com.frc.codex.model.RegistryCode;
 import com.frc.codex.oim.ReportPackageProvider;
@@ -57,6 +59,7 @@ public class ViewController {
 	private static final Logger LOG = LoggerFactory.getLogger(ViewController.class);
 
 	private final DatabaseManager databaseManager;
+	private final FullTextSearchService fullTextSearchService;
 	private final LambdaManager lambdaManager;
 	private final FilingIndexProperties properties;
 	private final RestTemplate restTemplate;
@@ -68,6 +71,7 @@ public class ViewController {
 	public ViewController(
 			FilingIndexProperties properties,
 			DatabaseManager databaseManager,
+			FullTextSearchService fullTextSearchService,
 			LambdaManager lambdaManager,
 			RestTemplate restTemplate,
 			S3Client s3Client,
@@ -75,6 +79,7 @@ public class ViewController {
 	) {
 		this.properties = requireNonNull(properties);
 		this.databaseManager = requireNonNull(databaseManager);
+		this.fullTextSearchService = fullTextSearchService;
 		this.lambdaManager = requireNonNull(lambdaManager);
 		this.restTemplate = requireNonNull(restTemplate);
 		this.s3Client = requireNonNull(s3Client);
@@ -117,6 +122,14 @@ public class ViewController {
 		return filing != null && RegistryCode.FCA.getCode().equalsIgnoreCase(filing.getRegistryCode());
 	}
 
+	private boolean isHiddenByCutoff(Filing filing) {
+		if (filing == null) {
+			return false;
+		}
+		ImportCutoffSettings cutoffSettings = databaseManager.getImportCutoffSettings();
+		return cutoffSettings != null && cutoffSettings.isExcluded(filing);
+	}
+
 	private Filing getAccessibleFiling(UUID filingUuid) {
 		Filing filing = databaseManager.getFiling(filingUuid);
 		if (filing == null) {
@@ -125,12 +138,18 @@ public class ViewController {
 		if (isFcaFiling(filing) && !databaseManager.isFcaFilingsEnabled()) {
 			throw new ResponseStatusException(NOT_FOUND, "Unable to find filing.");
 		}
+		if (isHiddenByCutoff(filing)) {
+			throw new ResponseStatusException(NOT_FOUND, "Unable to find filing.");
+		}
 		return filing;
 	}
 
 	private void processFiling(Filing filing) {
 		UUID filingId = filing.getFilingId();
 		if (isFcaFiling(filing) && !databaseManager.isFcaFilingsEnabled()) {
+			throw new ResponseStatusException(NOT_FOUND, "Unable to find filing.");
+		}
+		if (isHiddenByCutoff(filing)) {
 			throw new ResponseStatusException(NOT_FOUND, "Unable to find filing.");
 		}
 		if (!FilingStatus.isProcessingAllowed(filing.getStatus())) {
@@ -326,15 +345,18 @@ public class ViewController {
 			@PathVariable("jobId") String jobId,
 			@PathVariable("assetKey") String assetKey
 	) throws IOException {
-		if (!databaseManager.isFcaFilingsEnabled()) {
+		boolean fcaEnabled = databaseManager.isFcaFilingsEnabled();
+		ImportCutoffSettings cutoffSettings = databaseManager.getImportCutoffSettings();
+		boolean cutoffActive = cutoffSettings != null && cutoffSettings.isActive();
+		if (!fcaEnabled || cutoffActive) {
 			try {
 				UUID filingUuid = UUID.fromString(jobId);
 				Filing filing = databaseManager.getFiling(filingUuid);
-				if (isFcaFiling(filing)) {
+				if ((!fcaEnabled && isFcaFiling(filing)) || (cutoffActive && cutoffSettings.isExcluded(filing))) {
 					throw new ResponseStatusException(NOT_FOUND, "Filing asset not found.");
 				}
 			} catch (IllegalArgumentException ignored) {
-				// Non-UUID jobId cannot match an FCA filing record
+				// Non-UUID jobId cannot match a filing record
 			}
 		}
 		String key = jobId + "/" + assetKey;
@@ -391,6 +413,12 @@ public class ViewController {
 					// Apply the result before we remove from the map to ensure that no requests
 					// occur after a future is removed but before the result is applied.
 					databaseManager.applyFilingResult(result);
+					if (fullTextSearchService != null && fullTextSearchService.isConfigured()) {
+						Filing updatedFiling = databaseManager.getFiling(filingUuid);
+						if (updatedFiling != null) {
+							fullTextSearchService.syncFilingMetadata(updatedFiling);
+						}
+					}
 					invokeFutures.remove(filingUuid);
 					if (result.isSuccess()) {
 						LOG.info("[ANALYTICS] PROCESSING_COMPLETED (filingId=\"{}\")", filingUuid);
