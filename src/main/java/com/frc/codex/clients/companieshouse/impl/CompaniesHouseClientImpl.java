@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -142,6 +143,15 @@ public class CompaniesHouseClientImpl implements CompaniesHouseClient {
 			String companyName,
 			ImportCutoffSettings importCutoffSettings
 	) throws JacksonException {
+		return getCompanyFilings(companyNumber, companyName, importCutoffSettings, null);
+	}
+
+	public List<NewFilingRequest> getCompanyFilings(
+			String companyNumber,
+			String companyName,
+			ImportCutoffSettings importCutoffSettings,
+			Predicate<String> filingExistsPredicate
+	) throws JacksonException {
 		throwExceptionIfDisabled();
 		List<NewFilingRequest> filings = new ArrayList<>();
 		int index = 0;
@@ -170,6 +180,13 @@ public class CompaniesHouseClientImpl implements CompaniesHouseClient {
 					continue;
 				}
 				String externalFilingId = item.get("transaction_id").asText();
+				if (filingExistsPredicate != null && filingExistsPredicate.test(externalFilingId)) {
+					LOG.debug(
+							"Skipping existing filing before document lookup (companyNumber=\"{}\",externalFilingId=\"{}\")",
+							companyNumber, externalFilingId
+					);
+					continue;
+				}
 				FilingUrl filingUrl = getCompanyFilingUrl(item);
 
 				if (!companiesHouseIncludeCategories.contains(category)) {
@@ -208,19 +225,35 @@ public class CompaniesHouseClientImpl implements CompaniesHouseClient {
 
 	private FilingUrl getCompanyFilingUrl(JsonNode node) throws JacksonException {
 		throwExceptionIfDisabled();
-		FilingUrl filingUrl = null;
-		int maxPriority = 0;
 		JsonNode links = node.get("links");
 		if (links == null) {
 			return null;
 		}
 		JsonNode documentMetadata = links.get("document_metadata");
-		if (documentMetadata == null) {
+		if (documentMetadata == null || documentMetadata.isNull()) {
 			return null;
 		}
-		String documentMetadataUrl = documentMetadata.asText();
+		return getDocumentFilingUrl(documentMetadata.asText());
+	}
+
+	public FilingUrl getDocumentFilingUrl(String documentMetadataUrl) throws JacksonException {
+		throwExceptionIfDisabled();
+		if (documentMetadataUrl == null || documentMetadataUrl.isBlank()) {
+			return null;
+		}
+		FilingUrl filingUrl = null;
+		int maxPriority = 0;
 		String documentId = documentMetadataUrl.substring(documentMetadataUrl.lastIndexOf("/") + 1);
-		String metadata = document.get("/document/" + documentId);
+		String metadata;
+		try {
+			metadata = document.get("/document/" + documentId);
+		} catch (HttpStatusCodeException e) {
+			if (e.getStatusCode() == HttpStatus.NOT_FOUND) {
+				LOG.warn("Document metadata not found: documentId={}", documentId, e);
+				return null;
+			}
+			throw e;
+		}
 		JsonNode metadataNode = OBJECT_MAPPER.readTree(metadata);
 		JsonNode resources = metadataNode.get("resources");
 		if (resources != null) {
@@ -308,6 +341,7 @@ public class CompaniesHouseClientImpl implements CompaniesHouseClient {
 		String category = null;
 		LocalDateTime date = null;
 		String transactionId = null;
+		String documentMetadataUrl = null;
 		if (filing.has("data")) {
 			JsonNode data = filing.get("data");
 			// Note: `action_date` is not a documented field but appears to consistently represent
@@ -318,6 +352,10 @@ public class CompaniesHouseClientImpl implements CompaniesHouseClient {
 			}
 			date = parseDate(data.get("date"));
 			transactionId = data.get("transaction_id").asText();
+			JsonNode links = data.get("links");
+			if (links != null && links.hasNonNull("document_metadata")) {
+				documentMetadataUrl = links.get("document_metadata").asText();
+			}
 		}
 		return new CompaniesHouseFiling(
 				actionDate,
@@ -328,7 +366,8 @@ public class CompaniesHouseClientImpl implements CompaniesHouseClient {
 				resourceId,
 				resourceKind,
 				timepoint,
-				transactionId
+				transactionId,
+				documentMetadataUrl
 		);
 	}
 

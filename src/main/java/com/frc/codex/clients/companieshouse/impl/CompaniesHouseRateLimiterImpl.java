@@ -48,7 +48,7 @@ public class CompaniesHouseRateLimiterImpl extends RateLimiter implements Compan
 		return reset;
 	}
 
-	public boolean isHealthy() {
+	public synchronized boolean isHealthy() {
 		try {
 			waitForRapidRateLimit();
 		} catch (InterruptedException e) {

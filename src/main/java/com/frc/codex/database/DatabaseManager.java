@@ -28,6 +28,9 @@ public interface DatabaseManager {
 	boolean checkRegistryLimit(RegistryCode registryCode, int limit);
 	boolean companiesHouseArchiveExists(String filename);
 	boolean companyNumberExists(String companyNumber);
+	default String getCompanyName(String companyNumber) {
+		return null;
+	}
 	String createCompaniesHouseArchive(CompaniesHouseArchive archive);
 	UUID createFiling(NewFilingRequest newFilingRequest);
 	UUID createStreamEvent(long timepoint, String json);

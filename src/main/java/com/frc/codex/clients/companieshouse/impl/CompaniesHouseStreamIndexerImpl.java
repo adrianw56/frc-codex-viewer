@@ -93,11 +93,18 @@ public class CompaniesHouseStreamIndexerImpl implements CompaniesHouseStreamInde
 			LOG.debug("CH filing stream event: Skipped {}, before import cutoff date.", companiesHouseFiling.transactionId());
 			return timepoint;
 		}
-		// Check if an IXBRL document is associated with the filing
-		FilingUrl filingUrl = companiesHouseClient.getCompanyFilingUrl(
-				companiesHouseFiling.companyNumber(),
-				companiesHouseFiling.resourceId()
-		);
+		// Check if an IXBRL document is associated with the filing.
+		// Prefer the document_metadata URL already present in the stream payload to avoid a redundant
+		// /filing-history/{id} API call on every stream event.
+		FilingUrl filingUrl;
+		if (companiesHouseFiling.documentMetadataUrl() != null && !companiesHouseFiling.documentMetadataUrl().isBlank()) {
+			filingUrl = companiesHouseClient.getDocumentFilingUrl(companiesHouseFiling.documentMetadataUrl());
+		} else {
+			filingUrl = companiesHouseClient.getCompanyFilingUrl(
+					companiesHouseFiling.companyNumber(),
+					companiesHouseFiling.resourceId()
+			);
+		}
 		if (filingUrl == null) {
 			LOG.debug("CH filing stream event: Skipped {}, no IXBRL documents.", companiesHouseFiling.transactionId());
 			return timepoint;
@@ -119,9 +126,12 @@ public class CompaniesHouseStreamIndexerImpl implements CompaniesHouseStreamInde
 			return timepoint;
 		}
 
-		// Retrieve company name
-		CompaniesHouseCompany company = companiesHouseClient.getCompany(companiesHouseFiling.companyNumber());
-		String companyName = company.getCompanyName();
+		// Retrieve company name (check local companies table before making an API call)
+		String companyName = databaseManager.getCompanyName(companiesHouseFiling.companyNumber());
+		if (companyName == null || companyName.isBlank()) {
+			CompaniesHouseCompany company = companiesHouseClient.getCompany(companiesHouseFiling.companyNumber());
+			companyName = company.getCompanyName();
+		}
 
 		String format = filingUrl.getFilingFormat().getFormat();
 		String downloadUrl = ("https://find-and-update.company-information.service.gov.uk" +
@@ -162,6 +172,9 @@ public class CompaniesHouseStreamIndexerImpl implements CompaniesHouseStreamInde
 		LOG.info("Starting Companies House stream indexing at {}", System.currentTimeMillis() / 1000);
 		List<StreamEvent> streamEvents = this.databaseManager.getStreamEvents(companiesHouseStreamIndexerBatchSize);
 		for (StreamEvent streamEvent : streamEvents) {
+			if (!continueCallback.get()) {
+				break;
+			}
 
 			CompaniesHouseFiling companiesHouseFiling;
 			try {

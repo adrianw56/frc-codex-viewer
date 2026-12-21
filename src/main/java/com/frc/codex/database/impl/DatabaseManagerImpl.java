@@ -265,23 +265,18 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	}
 
 	public UUID createStreamEvent(long timepoint, String json) {
-		UUID streamEventId;
+		UUID streamEventId = null;
 		try (Connection connection = getInitializedConnection(false)) {
-			String sql = "INSERT INTO stream_events (timepoint, json) VALUES (?, ?);";
-			PreparedStatement statement = connection.prepareStatement(sql, PreparedStatement.RETURN_GENERATED_KEYS);
+			String sql = "INSERT INTO stream_events (timepoint, json) VALUES (?, ?) " +
+					"ON CONFLICT (timepoint) DO NOTHING " +
+					"RETURNING stream_event_id;";
+			PreparedStatement statement = connection.prepareStatement(sql);
 			int i = 0;
 			statement.setLong(++i, timepoint);
 			statement.setObject(++i, json);
-			int affectedRows = statement.executeUpdate();
-			if (affectedRows == 0) {
-				throw new SQLException("Creating stream event failed, no rows affected.");
-			}
-			connection.commit();
-			try (ResultSet generatedKeys = statement.getGeneratedKeys()) {
-				if (generatedKeys.next()) {
-					streamEventId = UUID.fromString(generatedKeys.getString("stream_event_id"));
-				} else {
-					throw new SQLException("Creating stream event failed, no ID obtained.");
+			try (ResultSet resultSet = statement.executeQuery()) {
+				if (resultSet.next()) {
+					streamEventId = UUID.fromString(resultSet.getString("stream_event_id"));
 				}
 			}
 			connection.commit();
@@ -420,7 +415,7 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	private Long getLatestFilingTimepoint() {
 		try (Connection connection = getInitializedConnection(true)) {
 			PreparedStatement statement = connection.prepareStatement(
-					"SELECT MAX(timepoint) FROM stream_events"
+					"SELECT MAX(stream_timepoint) FROM filings"
 			);
 			ResultSet resultSet = statement.executeQuery();
 			if (resultSet.next()) {
@@ -438,7 +433,7 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	private Long getLatestStreamEventTimepoint() {
 		try (Connection connection = getInitializedConnection(true)) {
 			PreparedStatement statement = connection.prepareStatement(
-					"SELECT MAX(stream_timepoint) FROM filings"
+					"SELECT MAX(timepoint) FROM stream_events"
 			);
 			ResultSet resultSet = statement.executeQuery();
 			if (resultSet.next()) {
@@ -454,15 +449,15 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	}
 
 	public Long getLatestStreamTimepoint(Long defaultTimepoint) {
-		Long timepoint = getLatestStreamEventTimepoint();
-		if (timepoint != null) {
-			LOG.info("Using latest stream event timepoint: {}", timepoint);
-			return timepoint;
+		Long streamEventTimepoint = getLatestStreamEventTimepoint();
+		Long filingTimepoint = getLatestFilingTimepoint();
+		if (streamEventTimepoint != null && (filingTimepoint == null || streamEventTimepoint >= filingTimepoint)) {
+			LOG.info("Using latest stream event timepoint: {}", streamEventTimepoint);
+			return streamEventTimepoint;
 		}
-		timepoint = getLatestFilingTimepoint();
-		if (timepoint != null) {
-			LOG.info("Using latest filing timepoint: {}", timepoint);
-			return timepoint;
+		if (filingTimepoint != null) {
+			LOG.info("Using latest filing timepoint: {}", filingTimepoint);
+			return filingTimepoint;
 		}
 		return defaultTimepoint;
 	}
@@ -706,6 +701,28 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 				throw new SQLException("Creating filing failed, no rows affected.");
 			}
 			connection.commit();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public String getCompanyName(String companyNumber) {
+		if (companyNumber == null || companyNumber.isEmpty()) {
+			return null;
+		}
+		try (Connection connection = getInitializedConnection(true)) {
+			String sql = "SELECT company_name FROM companies " +
+					"WHERE company_number = ? " +
+					"AND company_name IS NOT NULL " +
+					"LIMIT 1";
+			PreparedStatement statement = connection.prepareStatement(sql);
+			statement.setString(1, companyNumber);
+			try (ResultSet resultSet = statement.executeQuery()) {
+				if (resultSet.next()) {
+					return resultSet.getString(1);
+				}
+			}
+			return null;
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
 		}

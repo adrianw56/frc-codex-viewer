@@ -99,7 +99,7 @@ class CompaniesHouseCompaniesIndexerImplTest {
 				.registryCode(RegistryCode.COMPANIES_HOUSE.getCode())
 				.build();
 
-		when(companiesHouseClient.getCompanyFilings("01234567", "ACME LTD", cutoff))
+		when(companiesHouseClient.getCompanyFilings(eq("01234567"), eq("ACME LTD"), eq(cutoff), any()))
 				.thenReturn(List.of(oldFilingDate, oldDocumentDate, validNullDocDate, validBothDates));
 		when(databaseManager.filingExists(RegistryCode.COMPANIES_HOUSE.getCode(), "tx-null-dd")).thenReturn(false);
 		when(databaseManager.filingExists(RegistryCode.COMPANIES_HOUSE.getCode(), "tx-valid")).thenReturn(false);
@@ -107,7 +107,7 @@ class CompaniesHouseCompaniesIndexerImplTest {
 
 		indexer.runCompany(company, () -> true);
 
-		verify(companiesHouseClient, times(1)).getCompanyFilings("01234567", "ACME LTD", cutoff);
+		verify(companiesHouseClient, times(1)).getCompanyFilings(eq("01234567"), eq("ACME LTD"), eq(cutoff), any());
 		verify(databaseManager, never()).createFiling(eq(oldFilingDate));
 		verify(databaseManager, never()).createFiling(eq(oldDocumentDate));
 		verify(databaseManager, times(1)).createFiling(eq(validNullDocDate));

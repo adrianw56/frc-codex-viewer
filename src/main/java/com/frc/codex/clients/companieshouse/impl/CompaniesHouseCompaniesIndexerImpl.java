@@ -20,6 +20,7 @@ import com.frc.codex.clients.companieshouse.RateLimitException;
 import com.frc.codex.model.Company;
 import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.NewFilingRequest;
+import com.frc.codex.model.RegistryCode;
 
 @Component
 public class CompaniesHouseCompaniesIndexerImpl implements CompaniesHouseCompaniesIndexer {
@@ -72,7 +73,15 @@ public class CompaniesHouseCompaniesIndexerImpl implements CompaniesHouseCompani
 		ImportCutoffSettings cutoffSettings = databaseManager.getImportCutoffSettings();
 		List<NewFilingRequest> filings;
 		try {
-			filings = companiesHouseClient.getCompanyFilings(companyNumber, companyName, cutoffSettings);
+			filings = companiesHouseClient.getCompanyFilings(
+					companyNumber,
+					companyName,
+					cutoffSettings,
+					externalFilingId -> databaseManager.filingExists(
+							RegistryCode.COMPANIES_HOUSE.getCode(),
+							externalFilingId
+					)
+			);
 		} catch (RateLimitException e) {
 			LOG.warn("Rate limit exceeded while retrieving CH filing history. Resuming later.", e);
 			return;
