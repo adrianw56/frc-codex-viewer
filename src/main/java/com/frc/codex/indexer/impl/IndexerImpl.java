@@ -25,6 +25,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -68,6 +69,7 @@ import com.frc.codex.model.RegistryCode;
 import com.frc.codex.model.companieshouse.CompaniesHouseArchive;
 import com.frc.codex.properties.FilingIndexProperties;
 
+import jakarta.annotation.PreDestroy;
 import software.amazon.awssdk.services.lambda.model.InvokeResponse;
 
 @Component
@@ -90,6 +92,8 @@ public class IndexerImpl implements Indexer {
 	private final UploadIndexer uploadIndexer;
 
 	private final Pattern companiesHouseFilenamePattern;
+	private final LocalArchiveIngester localArchiveIngester;
+	private final AtomicBoolean localArchiveIngestRunning = new AtomicBoolean(false);
 	private final Map<RegistryCode, Instant> metadataCooldownUntil = new EnumMap<>(RegistryCode.class);
 	private Date fcaSessionLastStartedDate;
 	private Date fcaSessionLastEndedDate;
@@ -157,12 +161,22 @@ public class IndexerImpl implements Indexer {
 		this.companiesHouseFilenamePattern = Pattern.compile(
 				"Prod\\d+_\\d+_([a-zA-Z0-9]+)_(\\d{8})\\..*"
 		);
+		this.localArchiveIngester = new LocalArchiveIngester(
+				databaseManager,
+				fullTextSearchService,
+				properties
+		);
 		this.jobs = List.of(
 				companiesHouseCompaniesIndexer,
 				companiesHouseStreamIndexer,
 				companiesHouseStreamListener,
 				this.uploadIndexer
 		);
+	}
+
+	@PreDestroy
+	public void shutdown() {
+		this.localArchiveIngester.close();
 	}
 
 	public String getStatus() {
@@ -283,31 +297,6 @@ public class IndexerImpl implements Indexer {
 		}
 	}
 
-	private boolean processLocalCompaniesHouseArchive(
-			LocalArchiveScanner.LocalArchiveFile localArchive,
-			Set<String> existingCompanyNumbers,
-			Set<String> processedArchiveFilenames
-	) {
-		if (databaseManager.checkCompaniesLimit(properties.unprocessedCompaniesLimit())) {
-			return false;
-		}
-		String filename = localArchive.filename();
-		if (processedArchiveFilenames.contains(filename) || databaseManager.companiesHouseArchiveExists(filename)) {
-			LOG.debug("Skipping existing local CH archive: {}", localArchive.path());
-			return true;
-		}
-		LOG.info("Processing local archive: {}", localArchive.path());
-		processCompaniesHouseArchiveZipFile(
-				localArchive.path().toUri(),
-				localArchive.archiveType(),
-				filename,
-				localArchive.path(),
-				existingCompanyNumbers,
-				processedArchiveFilenames
-		);
-		return true;
-	}
-
 	private boolean processCompaniesHouseArchiveUsingTempFile(
 			URI uri,
 			ArchiveType archiveType,
@@ -402,15 +391,55 @@ public class IndexerImpl implements Indexer {
 		return true;
 	}
 
+	@Scheduled(initialDelay = 20, fixedDelay = 60, timeUnit = TimeUnit.SECONDS)
+	public void ingestLocalCompaniesHouseArchives() {
+		ingestLocalCompaniesHouseArchives(new HashSet<>());
+	}
+
+	private void ingestLocalCompaniesHouseArchives(Set<String> processedArchiveFilenames) {
+		if (!localArchiveIngestRunning.compareAndSet(false, true)) {
+			return;
+		}
+		try {
+			LocalArchiveSettings localArchiveSettings = databaseManager.getLocalArchiveSettings();
+			if (localArchiveSettings == null || !localArchiveSettings.isActive()) {
+				return;
+			}
+			if (databaseManager.checkRegistryLimit(RegistryCode.COMPANIES_HOUSE, properties.filingLimitCompaniesHouse())) {
+				return;
+			}
+			Path rootDirectory = Path.of(localArchiveSettings.directoryPath().trim()).toAbsolutePath().normalize();
+			List<LocalArchiveScanner.LocalArchiveFile> localArchives =
+					LocalArchiveScanner.findArchiveFiles(localArchiveSettings.directoryPath());
+			for (LocalArchiveScanner.LocalArchiveFile localArchive : localArchives) {
+				LocalArchiveIngester.ArchiveResult result = localArchiveIngester.ingestArchive(
+						localArchive,
+						rootDirectory,
+						processedArchiveFilenames
+				);
+				if (result == LocalArchiveIngester.ArchiveResult.STOPPED_AT_LIMIT
+						|| result == LocalArchiveIngester.ArchiveResult.STOPPED_DISABLED) {
+					return;
+				}
+			}
+		} finally {
+			localArchiveIngestRunning.set(false);
+		}
+	}
+
 	@Scheduled(initialDelay = 5, fixedDelay = 30, timeUnit = TimeUnit.MINUTES)
 	public void indexCompaniesFromCompaniesHouseArchives() {
+		var processedArchiveFilenames = new HashSet<String>();
 		LocalArchiveSettings localArchiveSettings = databaseManager.getLocalArchiveSettings();
 		boolean localArchivesActive = localArchiveSettings != null && localArchiveSettings.isActive();
 
+		if (localArchivesActive) {
+			ingestLocalCompaniesHouseArchives(processedArchiveFilenames);
+		}
+
 		if (!properties.enableIndexingDailyArchives() &&
 				!properties.enableIndexingMonthlyArchives() &&
-				!properties.enableIndexingArchiveArchives() &&
-				!localArchivesActive
+				!properties.enableIndexingArchiveArchives()
 		) {
 			return;
 		}
@@ -420,21 +449,11 @@ public class IndexerImpl implements Indexer {
 		}
 
 		var existingCompanyNumbers = new HashSet<String>(databaseManager.getCompaniesCompanyNumbers());
-		var processedArchiveFilenames = new HashSet<String>();
 		List<URI> downloadLinks;
 		if (properties.enableIndexingDailyArchives()) {
 			downloadLinks = companiesHouseHistoryClient.getDailyDownloadLinks();
 			for (URI uri : downloadLinks) {
 				if (!processCompaniesHouseArchive(uri, ArchiveType.DAILY, existingCompanyNumbers, processedArchiveFilenames)) {
-					return;
-				}
-			}
-		}
-		if (localArchivesActive) {
-			List<LocalArchiveScanner.LocalArchiveFile> localArchives =
-					LocalArchiveScanner.findArchiveFiles(localArchiveSettings.directoryPath());
-			for (LocalArchiveScanner.LocalArchiveFile localArchive : localArchives) {
-				if (!processLocalCompaniesHouseArchive(localArchive, existingCompanyNumbers, processedArchiveFilenames)) {
 					return;
 				}
 			}

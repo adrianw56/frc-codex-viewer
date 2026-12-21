@@ -56,6 +56,7 @@ import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
+import com.frc.codex.model.PreIndexedFiling;
 import com.frc.codex.model.RegistryCode;
 import com.frc.codex.model.companieshouse.CompaniesHouseArchive;
 import com.frc.codex.properties.FilingIndexProperties;
@@ -235,12 +236,17 @@ class IndexerImplTest {
 		when(properties.enableIndexingMonthlyArchives()).thenReturn(true);
 		when(properties.enableIndexingArchiveArchives()).thenReturn(true);
 		when(properties.unprocessedCompaniesLimit()).thenReturn(1000);
+		when(properties.filingLimitCompaniesHouse()).thenReturn(-1);
+		when(databaseManager.checkRegistryLimit(RegistryCode.COMPANIES_HOUSE, -1)).thenReturn(false);
 		when(databaseManager.checkCompaniesLimit(1000)).thenReturn(false);
 		when(databaseManager.getCompaniesCompanyNumbers()).thenReturn(Set.of());
+		when(databaseManager.findExistingFilingCompanyDocumentKeys(eq(RegistryCode.COMPANIES_HOUSE), any()))
+				.thenReturn(Set.of());
 
 		Set<String> recordedArchives = new HashSet<>();
 		List<CompaniesHouseArchive> createdArchives = new ArrayList<>();
 		List<String> createdCompanies = new ArrayList<>();
+		List<String> directlyIngestedCompanies = new ArrayList<>();
 
 		when(databaseManager.companiesHouseArchiveExists(anyString()))
 				.thenAnswer(inv -> recordedArchives.contains(inv.getArgument(0)));
@@ -251,6 +257,11 @@ class IndexerImplTest {
 					createdArchives.add(archive);
 					return archive.getFilename();
 				});
+		when(databaseManager.createPreIndexedFilings(any())).thenAnswer(inv -> {
+			List<PreIndexedFiling> batch = inv.getArgument(0);
+			batch.forEach(p -> directlyIngestedCompanies.add(p.request().getCompanyNumber()));
+			return List.of();
+		});
 		doAnswer(inv -> {
 			Company company = inv.getArgument(0);
 			createdCompanies.add(company.getCompanyNumber());
@@ -274,8 +285,9 @@ class IndexerImplTest {
 
 		indexer.indexCompaniesFromCompaniesHouseArchives();
 
-		// Local files processed first, then only the non-duplicate remote zip is downloaded.
-		assertEquals(List.of("11111111", "22222222", "33333333"), createdCompanies);
+		// Local files directly ingested as filings (without queueing companies); only the non-duplicate remote zip is downloaded.
+		assertEquals(List.of("11111111", "22222222"), directlyIngestedCompanies);
+		assertEquals(List.of("33333333"), createdCompanies);
 		assertEquals(
 				List.of(
 						"Accounts_Monthly_Data-January2025.zip",
@@ -312,14 +324,17 @@ class IndexerImplTest {
 		when(properties.enableIndexingDailyArchives()).thenReturn(false);
 		when(properties.enableIndexingMonthlyArchives()).thenReturn(false);
 		when(properties.enableIndexingArchiveArchives()).thenReturn(false);
-		when(properties.unprocessedCompaniesLimit()).thenReturn(1000);
-		when(databaseManager.checkCompaniesLimit(1000)).thenReturn(false);
-		when(databaseManager.getCompaniesCompanyNumbers()).thenReturn(Set.of());
+		when(properties.filingLimitCompaniesHouse()).thenReturn(-1);
+		when(databaseManager.checkRegistryLimit(RegistryCode.COMPANIES_HOUSE, -1)).thenReturn(false);
 		when(databaseManager.companiesHouseArchiveExists("Accounts_Monthly_Data-March2025.zip")).thenReturn(false);
+		when(databaseManager.findExistingFilingCompanyDocumentKeys(eq(RegistryCode.COMPANIES_HOUSE), any()))
+				.thenReturn(Set.of());
+		when(databaseManager.createPreIndexedFilings(any())).thenReturn(List.of());
 
 		indexer.indexCompaniesFromCompaniesHouseArchives();
 
-		verify(databaseManager, times(1)).createCompany(any(Company.class));
+		verify(databaseManager, times(1)).createPreIndexedFilings(any());
+		verify(databaseManager, never()).createCompany(any(Company.class));
 		verify(databaseManager, times(1)).createCompaniesHouseArchive(any(CompaniesHouseArchive.class));
 		verify(companiesHouseHistoryClient, never()).getDailyDownloadLinks();
 		verify(companiesHouseHistoryClient, never()).getMonthlyDownloadLinks();
@@ -339,14 +354,17 @@ class IndexerImplTest {
 		when(properties.enableIndexingDailyArchives()).thenReturn(false);
 		when(properties.enableIndexingMonthlyArchives()).thenReturn(false);
 		when(properties.enableIndexingArchiveArchives()).thenReturn(false);
-		when(properties.unprocessedCompaniesLimit()).thenReturn(1000);
-		when(databaseManager.checkCompaniesLimit(1000)).thenReturn(false);
-		when(databaseManager.getCompaniesCompanyNumbers()).thenReturn(Set.of());
+		when(properties.filingLimitCompaniesHouse()).thenReturn(-1);
+		when(databaseManager.checkRegistryLimit(RegistryCode.COMPANIES_HOUSE, -1)).thenReturn(false);
 		when(databaseManager.companiesHouseArchiveExists(anyString())).thenReturn(false);
+		when(databaseManager.findExistingFilingCompanyDocumentKeys(eq(RegistryCode.COMPANIES_HOUSE), any()))
+				.thenReturn(Set.of());
+		when(databaseManager.createPreIndexedFilings(any())).thenReturn(List.of());
 
 		indexer.indexCompaniesFromCompaniesHouseArchives();
 
-		verify(databaseManager, times(1)).createCompany(any(Company.class));
+		verify(databaseManager, times(1)).createPreIndexedFilings(any());
+		verify(databaseManager, never()).createCompany(any(Company.class));
 		verify(databaseManager, times(1)).createCompaniesHouseArchive(any(CompaniesHouseArchive.class));
 	}
 

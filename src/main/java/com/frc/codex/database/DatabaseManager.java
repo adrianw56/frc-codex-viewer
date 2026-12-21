@@ -3,6 +3,7 @@ package com.frc.codex.database;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -17,6 +18,7 @@ import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.IndexedFieldStats;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
+import com.frc.codex.model.PreIndexedFiling;
 import com.frc.codex.model.SearchFilingsRequest;
 import com.frc.codex.model.StreamEvent;
 import com.frc.codex.model.StreamEventsStats;
@@ -33,6 +35,15 @@ public interface DatabaseManager {
 	}
 	String createCompaniesHouseArchive(CompaniesHouseArchive archive);
 	UUID createFiling(NewFilingRequest newFilingRequest);
+	default List<Filing> createPreIndexedFilings(List<PreIndexedFiling> filings) {
+		return List.of();
+	}
+	default Set<String> findExistingFilingCompanyDocumentKeys(
+			RegistryCode registryCode,
+			Collection<String> companyNumbers
+	) {
+		return Set.of();
+	}
 	UUID createStreamEvent(long timepoint, String json);
 	void deleteStreamEvent(UUID streamEventId);
 	boolean filingExists(String registryCode, String externalFilingId);
@@ -70,6 +81,14 @@ public interface DatabaseManager {
 	boolean isFullTextSearchEnabled();
 	void setFullTextSearchEnabled(boolean enabled);
 	void markFullTextIndexed(UUID filingId);
+	default void markFullTextIndexedBatch(Collection<UUID> filingIds) {
+		if (filingIds == null) {
+			return;
+		}
+		for (UUID filingId : filingIds) {
+			markFullTextIndexed(filingId);
+		}
+	}
 	int resetFullTextIndex();
 	List<Filing> searchFilings(SearchFilingsRequest searchFilingsRequest);
 	void updateFilingStatus(UUID filingId, String status);

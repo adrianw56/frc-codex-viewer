@@ -15,6 +15,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -41,6 +44,7 @@ import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.IndexedFieldStats;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
+import com.frc.codex.model.PreIndexedFiling;
 import com.frc.codex.model.RegistryCode;
 import com.frc.codex.model.SearchFieldKey;
 import com.frc.codex.model.SearchFilingsRequest;
@@ -262,6 +266,124 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			throw new RuntimeException(e);
 		}
 		return filingId;
+	}
+
+	public Set<String> findExistingFilingCompanyDocumentKeys(
+			RegistryCode registryCode,
+			Collection<String> companyNumbers
+	) {
+		if (registryCode == null || companyNumbers == null || companyNumbers.isEmpty()) {
+			return Set.of();
+		}
+		Set<String> keys = new HashSet<>();
+		try (Connection connection = getInitializedConnection(true)) {
+			String sql = "SELECT company_number, document_date FROM filings " +
+					"WHERE registry_code = ? " +
+					"AND company_number = ANY(?) " +
+					"AND document_date IS NOT NULL " +
+					"AND status != ?";
+			PreparedStatement statement = connection.prepareStatement(sql);
+			statement.setString(1, registryCode.getCode());
+			java.sql.Array pgArray = connection.createArrayOf("varchar", companyNumbers.toArray(new String[0]));
+			statement.setArray(2, pgArray);
+			statement.setString(3, FilingStatus.DELETED.toString());
+			try (ResultSet rs = statement.executeQuery()) {
+				while (rs.next()) {
+					String companyNumber = rs.getString(1);
+					Timestamp docTs = rs.getTimestamp(2, TIMEZONE_UTC);
+					if (companyNumber != null && docTs != null) {
+						LocalDate docDate = docTs.toInstant().atZone(ZoneOffset.UTC).toLocalDate();
+						keys.add(companyNumber + "|" + docDate);
+					}
+				}
+			}
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+		return keys;
+	}
+
+	public List<Filing> createPreIndexedFilings(List<PreIndexedFiling> filings) {
+		if (filings == null || filings.isEmpty()) {
+			return List.of();
+		}
+		List<Filing> created = new ArrayList<>(filings.size());
+		try (Connection connection = getInitializedConnection(false)) {
+			ImportCutoffSettings cutoffSettings = getImportCutoffSettings(connection);
+			boolean fcaEnabled = isFcaFilingsEnabled(connection);
+			String sql = "INSERT INTO filings " +
+					"(filing_id, status, registry_code, format, download_url, external_filing_id, external_view_url, " +
+					"document_date, filing_date, stream_timepoint, company_name, company_number, " +
+					"entity_dormant, accounting_standards_applied, accounts_status_audited_or_unaudited, " +
+					"accounts_type, legal_form_entity, metadata_indexed_at) " +
+					"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)";
+			try (PreparedStatement statement = connection.prepareStatement(sql)) {
+				for (PreIndexedFiling item : filings) {
+					NewFilingRequest req = item.request();
+					if (RegistryCode.FCA.getCode().equalsIgnoreCase(req.getRegistryCode()) && !fcaEnabled) {
+						continue;
+					}
+					if (cutoffSettings != null && cutoffSettings.isExcluded(req)) {
+						continue;
+					}
+					UUID filingId = UUID.randomUUID();
+					int i = 0;
+					statement.setObject(++i, filingId);
+					statement.setString(++i, FilingStatus.PENDING.toString());
+					statement.setString(++i, req.getRegistryCode());
+					statement.setString(++i, req.getFormat());
+					statement.setString(++i, req.getDownloadUrl());
+					statement.setString(++i, req.getExternalFilingId());
+					statement.setString(++i, req.getExternalViewUrl());
+					statement.setTimestamp(++i, getTimestamp(req.getDocumentDate()), TIMEZONE_UTC);
+					statement.setTimestamp(++i, getTimestamp(req.getFilingDate()), TIMEZONE_UTC);
+					if (req.getStreamTimepoint() == null) {
+						statement.setNull(++i, java.sql.Types.BIGINT);
+					} else {
+						statement.setLong(++i, req.getStreamTimepoint());
+					}
+					statement.setString(++i, req.getCompanyName());
+					statement.setString(++i, req.getCompanyNumber());
+					if (item.entityDormant() == null) {
+						statement.setNull(++i, java.sql.Types.BOOLEAN);
+					} else {
+						statement.setBoolean(++i, item.entityDormant());
+					}
+					statement.setString(++i, item.accountingStandardsApplied());
+					statement.setString(++i, item.accountsStatusAuditedOrUnaudited());
+					statement.setString(++i, item.accountsType());
+					statement.setString(++i, item.legalFormEntity());
+					statement.addBatch();
+
+					created.add(Filing.builder()
+							.filingId(filingId.toString())
+							.status(FilingStatus.PENDING.toString())
+							.registryCode(req.getRegistryCode())
+							.format(req.getFormat())
+							.downloadUrl(req.getDownloadUrl())
+							.externalFilingId(req.getExternalFilingId())
+							.externalViewUrl(req.getExternalViewUrl())
+							.documentDate(req.getDocumentDate())
+							.filingDate(req.getFilingDate())
+							.streamTimepoint(req.getStreamTimepoint())
+							.companyName(req.getCompanyName())
+							.companyNumber(req.getCompanyNumber())
+							.entityDormant(item.entityDormant())
+							.accountingStandardsApplied(item.accountingStandardsApplied())
+							.accountsStatusAuditedOrUnaudited(item.accountsStatusAuditedOrUnaudited())
+							.accountsType(item.accountsType())
+							.legalFormEntity(item.legalFormEntity())
+							.build());
+				}
+				if (!created.isEmpty()) {
+					statement.executeBatch();
+				}
+			}
+			connection.commit();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+		return created;
 	}
 
 	public UUID createStreamEvent(long timepoint, String json) {
@@ -994,6 +1116,22 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			String sql = "UPDATE filings SET full_text_indexed_at = CURRENT_TIMESTAMP WHERE filing_id = ?";
 			PreparedStatement statement = connection.prepareStatement(sql);
 			statement.setObject(1, filingId);
+			statement.executeUpdate();
+			connection.commit();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public void markFullTextIndexedBatch(Collection<UUID> filingIds) {
+		if (filingIds == null || filingIds.isEmpty()) {
+			return;
+		}
+		try (Connection connection = getInitializedConnection(false)) {
+			String sql = "UPDATE filings SET full_text_indexed_at = CURRENT_TIMESTAMP WHERE filing_id = ANY(?)";
+			PreparedStatement statement = connection.prepareStatement(sql);
+			java.sql.Array pgArray = connection.createArrayOf("uuid", filingIds.toArray(new UUID[0]));
+			statement.setArray(1, pgArray);
 			statement.executeUpdate();
 			connection.commit();
 		} catch (SQLException e) {

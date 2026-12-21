@@ -8,6 +8,7 @@ from pathlib import Path
 
 import requests
 
+from processor.main.local_archive_reader import is_local_archive_url, read_local_archive_entry
 from processor.main.main_download_manager import MainDownloadManager
 from processor.main.main_upload_manager import MainUploadManager
 from processor.main.main_worker_factory import MainWorkerFactory
@@ -57,15 +58,19 @@ def _run_metadata_only(event):
     }
     try:
         dl_start = time.perf_counter()
-        response = _HTTP_SESSION.get(filing_url, timeout=60)
-        response.raise_for_status()
+        if is_local_archive_url(filing_url):
+            raw_bytes, filename = read_local_archive_entry(filing_url)
+        else:
+            response = _HTTP_SESSION.get(filing_url, timeout=60)
+            response.raise_for_status()
+            raw_bytes = response.content
+            filename = _extract_filename(filing_url, response)
         download_time = time.perf_counter() - dl_start
-        filename = _extract_filename(filing_url, response)
 
         work_start = time.perf_counter()
-        metadata = None if full_text_only else extract_metadata_from_bytes(response.content, filename)
+        metadata = None if full_text_only else extract_metadata_from_bytes(raw_bytes, filename)
         full_text = (
-            extract_plain_text_from_bytes(response.content, filename)
+            extract_plain_text_from_bytes(raw_bytes, filename)
             if (include_full_text or full_text_only)
             else None
         )

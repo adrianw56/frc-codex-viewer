@@ -13,8 +13,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -46,6 +48,7 @@ public class OpenSearchFullTextSearchServiceImpl implements FullTextSearchServic
 	private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 	private static final DateTimeFormatter ISO_UTC = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'");
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
+	private static final Duration BULK_REQUEST_TIMEOUT = Duration.ofSeconds(60);
 	private static final Duration HEALTH_TIMEOUT = Duration.ofSeconds(3);
 	private static final String MARK_OPEN_TOKEN = "__FRC_MARK_OPEN__";
 	private static final String MARK_CLOSE_TOKEN = "__FRC_MARK_CLOSE__";
@@ -215,6 +218,72 @@ public class OpenSearchFullTextSearchServiceImpl implements FullTextSearchServic
 							+ response.statusCode() + " - " + response.body()
 			);
 		}
+	}
+
+	@Override
+	public Set<UUID> indexFilingsBulk(Map<Filing, String> filingsWithText) {
+		if (!isConfigured() || filingsWithText == null || filingsWithText.isEmpty()) {
+			return Set.of();
+		}
+		ensureIndexExists();
+		StringBuilder ndjson = new StringBuilder();
+		List<UUID> sentIds = new ArrayList<>(filingsWithText.size());
+		for (Map.Entry<Filing, String> entry : filingsWithText.entrySet()) {
+			Filing filing = entry.getKey();
+			if (filing == null || filing.getFilingId() == null) {
+				continue;
+			}
+			if (FilingStatus.DELETED.toString().equalsIgnoreCase(filing.getStatus())) {
+				continue;
+			}
+			Map<String, Object> action = Map.of(
+					"index", Map.of("_index", indexName, "_id", filing.getFilingId().toString())
+			);
+			Map<String, Object> doc = buildMetadataMap(filing);
+			doc.put("content", entry.getValue() == null ? "" : entry.getValue());
+			ndjson.append(OBJECT_MAPPER.writeValueAsString(action)).append('\n');
+			ndjson.append(OBJECT_MAPPER.writeValueAsString(doc)).append('\n');
+			sentIds.add(filing.getFilingId());
+		}
+		if (sentIds.isEmpty()) {
+			return Set.of();
+		}
+		HttpResponse<String> response = sendRequest("POST", "/_bulk", ndjson.toString(), BULK_REQUEST_TIMEOUT, "application/x-ndjson");
+		if (response.statusCode() < 200 || response.statusCode() >= 300) {
+			if (response.statusCode() == 404) {
+				indexVerified = false;
+			}
+			throw new FullTextSearchException(
+					"Failed OpenSearch _bulk indexing of " + sentIds.size() + " filings: HTTP "
+							+ response.statusCode() + " - " + response.body()
+			);
+		}
+		JsonNode root = OBJECT_MAPPER.readTree(response.body());
+		JsonNode items = root.path("items");
+		Set<UUID> succeeded = new LinkedHashSet<>();
+		if (!items.isArray()) {
+			succeeded.addAll(sentIds);
+			return succeeded;
+		}
+		int failedCount = 0;
+		for (JsonNode item : items) {
+			JsonNode indexResp = item.path("index");
+			int status = indexResp.path("status").asInt(0);
+			String idStr = indexResp.path("_id").asText(null);
+			if (status >= 200 && status < 300 && idStr != null) {
+				try {
+					succeeded.add(UUID.fromString(idStr));
+				} catch (IllegalArgumentException ignored) {
+					// Ignore malformed ID
+				}
+			} else {
+				failedCount++;
+			}
+		}
+		if (failedCount > 0) {
+			LOG.warn("OpenSearch _bulk indexing had {} failed item(s) out of {}.", failedCount, sentIds.size());
+		}
+		return succeeded;
 	}
 
 	@Override
@@ -644,6 +713,16 @@ public class OpenSearchFullTextSearchServiceImpl implements FullTextSearchServic
 	}
 
 	private HttpResponse<String> sendRequest(String method, String path, String jsonBody, Duration timeout) {
+		return sendRequest(method, path, jsonBody, timeout, "application/json");
+	}
+
+	private HttpResponse<String> sendRequest(
+			String method,
+			String path,
+			String jsonBody,
+			Duration timeout,
+			String contentType
+	) {
 		HttpRequest.Builder builder = HttpRequest.newBuilder()
 				.uri(URI.create(baseUrl + path))
 				.timeout(timeout)
@@ -652,7 +731,7 @@ public class OpenSearchFullTextSearchServiceImpl implements FullTextSearchServic
 			builder.header("Authorization", authHeader);
 		}
 		if (jsonBody != null) {
-			builder.header("Content-Type", "application/json");
+			builder.header("Content-Type", contentType);
 			builder.method(method, HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
 		} else {
 			builder.method(method, HttpRequest.BodyPublishers.noBody());

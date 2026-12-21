@@ -7,6 +7,7 @@ import boto3
 import requests
 
 from processor.base.download_manager import DownloadManager
+from processor.main.local_archive_reader import is_local_archive_url, read_local_archive_entry
 from processor.processor_options import ProcessorOptions
 
 logger = logging.getLogger(__name__)
@@ -75,7 +76,20 @@ class MainDownloadManager(DownloadManager):
         with open(path, "wb") as file:
             file.write(response.content)
 
+    def _extract_local_archive_filing(self, filing_id: str, download_url: str, directory: Path) -> Path:
+        logger.info(
+            "Extracting filing from local archive: From %s to %s (Filing: %s)",
+            download_url, directory, filing_id
+        )
+        data, filename = read_local_archive_entry(download_url)
+        filing_path = directory / filename
+        with open(filing_path, "wb") as file:
+            file.write(data)
+        return filing_path
+
     def download_filing(self, filing_id: str, registry_code: str, download_url: str, directory: Path) -> Path:
+        if is_local_archive_url(download_url):
+            return self._extract_local_archive_filing(filing_id, download_url, directory)
         if registry_code == "CH":
             return self._download_ch_filing(filing_id, download_url, directory)
         if registry_code == "FCA":

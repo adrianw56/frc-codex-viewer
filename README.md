@@ -174,11 +174,13 @@ searching across the contents of indexed iXBRL filings:
   dates, and the five taxonomy facets) with `best_compression` and `offsets`, enabling
   fast combined filtering, exact total hit counts, pagination, CSV export (`/export`), and
   sanitized `<mark>`-highlighted matching text excerpts under each result.
-- **Background indexing & rate-limit protection:** Newly discovered filings extract
-  metadata and plain text in a single Lambda download; an independent scheduled backfill
-  worker (`FullTextIndexerImpl`) indexes previously metadata-indexed filings (`full_text_indexed_at IS NULL`)
-  while pacing Companies House downloads and entering a 15-minute cooldown immediately if
-  an upstream `403`/`429` rate-limit response occurs.
+- **Background indexing & rate-limit protection:** Newly discovered API/stream filings
+  extract metadata and plain text in a single Lambda download; direct local archive
+  ingestion extracts plain text in-process and writes to OpenSearch via the `_bulk` API;
+  and an independent scheduled backfill worker (`FullTextIndexerImpl`) indexes previously
+  metadata-indexed filings (`full_text_indexed_at IS NULL`) while pacing Companies House
+  downloads and entering a 15-minute cooldown immediately if an upstream `403`/`429`
+  rate-limit response occurs.
 - **Local Docker setup:** `dev/compose.yml` includes a single-node local `opensearch`
   container (`127.0.0.1:9200`). See `dev/compose-local.yml.example` for persisting the
   OpenSearch index across restarts.
@@ -243,14 +245,28 @@ Admin dashboard capabilities include:
     restored automatically if the cutoff is cleared or moved earlier.
   - A notice banner is displayed on the frontend search page explaining the active cutoff
     date and scope to users.
-- **Local Monthly & Archive ZIPs** (`POST /admin/local-archives`): Enables sourcing
-  Companies House monthly and historic archive ZIP files (`Accounts_Monthly_Data-*.zip`)
-  from a configured server directory (persisted in `local_archive_settings`). Scans the
-  directory (including `monthly/` and `archive/` subdirectories) and processes local ZIPs
-  directly on disk before checking Companies House; ZIP filenames already recorded in
-  `ch_archives` are skipped so matching files on Companies House are never processed twice.
-  When running in Docker, bind-mount the host folder read-only into `frc-codex-server`
-  (see `dev/compose-local.yml.example`) and enter the in-container path.
+- **Local Monthly & Archive ZIPs** (`POST /admin/local-archives`): Enables direct
+  in-process ingestion of Companies House monthly and historic bulk archive ZIP files
+  (`Accounts_Monthly_Data-*.zip`) from a configured server directory (persisted in
+  `local_archive_settings`). Scans the directory (including `monthly/` and `archive/`
+  subdirectories) and processes local ZIPs directly from disk before checking Companies
+  House:
+  - Extracts `company_name`, the five searchable taxonomy metadata fields, and (when Free
+    Text Search is enabled) plain text in parallel across CPU cores, writing batched rows
+    to PostgreSQL (`metadata_indexed_at` populated) and OpenSearch (`POST /_bulk`,
+    `full_text_indexed_at` populated) with **zero Companies House API calls**.
+  - Respects `import_cutoff_settings` (skipping pre-cutoff entries by filename date
+    without decompressing), deduplicates by `(company_number, document_date)`, and
+    respects `FILING_LIMIT_COMPANIES_HOUSE` (pausing mid-archive without marking it
+    completed in `ch_archives` so ingestion resumes cleanly if the limit is raised).
+  - Stores a `local-archive://<relativeZipPath>#<entryName>` reference so previews
+    (`/view/{filingId}/public`), raw iXBRL downloads (`/download/{filingId}/ixbrl`), and
+    on-demand Arelle viewer / OIM generation in Lambda read straight from the mounted ZIPs
+    without duplicating files or calling Companies House.
+  - When running in Docker, bind-mount the host folder read-only into **both**
+    `frc-codex-server` and `frc-codex-lambda` (setting `LOCAL_ARCHIVE_DIRECTORY` on
+    `frc-codex-lambda`; see `dev/compose-local.yml.example`) and enter the in-container
+    path in `/admin`.
 - **Configuration:** Displays active Companies House (including Daily, Monthly, Historic,
   and Local archive settings), FCA settings (including whether FCA filings are enabled),
   and OpenSearch full-text search settings.
@@ -276,6 +292,10 @@ Admin dashboard capabilities include:
 | `ENABLE_INDEXING_DAILY_ARCHIVES` | `false` | Enables Companies House daily archive discovery. |
 | `ENABLE_INDEXING_MONTHLY_ARCHIVES` | `false` | Enables Companies House monthly archive discovery. |
 | `ENABLE_INDEXING_ARCHIVE_ARCHIVES` | `false` | Enables Companies House historic archive discovery. |
+| `FILING_LIMIT_COMPANIES_HOUSE` | `5` | Maximum number of Companies House filings to index (`-1` for unlimited). Applies to stream, company, and direct local archive ingestion. |
+| `COMPANIES_HOUSE_RAPID_RATE_LIMIT` | `20` | Requests allowed per `COMPANIES_HOUSE_RAPID_RATE_WINDOW` (applied independently to the Information API and Document API). |
+| `COMPANIES_HOUSE_RAPID_RATE_WINDOW` | `10000` | Rate-limit window in milliseconds (`20` per `10000` ms = 2 req/s per API = 600 req / 5 min). |
+| `LOCAL_ARCHIVE_DIRECTORY` | `/home/server/sata1/AccountsData` | In-container root directory used by `frc-codex-lambda` to resolve `local-archive://` URIs when generating Arelle viewers or OIM packages from local bulk ZIPs. |
 | `OPENSEARCH_URL` | `""` | Base URL for OpenSearch (e.g. `http://opensearch.localhost:9200`). Leave blank to disable OpenSearch integration. |
 | `OPENSEARCH_INDEX_NAME` | `filings_full_text` | OpenSearch index name used for full-text filing documents. |
 | `OPENSEARCH_USERNAME` | `""` | Optional Basic Auth username for OpenSearch. |

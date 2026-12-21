@@ -1,6 +1,8 @@
 package com.frc.codex.fulltext;
 
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.frc.codex.model.Filing;
@@ -16,6 +18,20 @@ public interface FullTextSearchService {
 	long getIndexedDocumentCount();
 	void ensureIndexExists();
 	void indexFiling(Filing filing, String plainText);
+	default Set<UUID> indexFilingsBulk(Map<Filing, String> filingsWithText) {
+		if (filingsWithText == null || filingsWithText.isEmpty()) {
+			return Set.of();
+		}
+		Set<UUID> indexed = new LinkedHashSet<>();
+		for (Map.Entry<Filing, String> entry : filingsWithText.entrySet()) {
+			Filing filing = entry.getKey();
+			if (filing != null && filing.getFilingId() != null) {
+				indexFiling(filing, entry.getValue());
+				indexed.add(filing.getFilingId());
+			}
+		}
+		return indexed;
+	}
 	void syncFilingMetadata(Filing filing);
 	void deleteFiling(UUID filingId);
 	default FullTextSearchResult search(

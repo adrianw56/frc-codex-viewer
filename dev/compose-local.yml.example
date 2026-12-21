@@ -71,11 +71,17 @@ services:
 
   # ---------------------------------------------------------------------------
   # Optional: Mount a local directory containing Companies House monthly and
-  # historic archive ZIPs (Accounts_Monthly_Data-*.zip) into the server
-  # container so they can be enabled and indexed via /admin before falling
-  # back to Companies House downloads.
+  # historic archive ZIPs (Accounts_Monthly_Data-*.zip) into both the server
+  # and lambda containers so filings can be directly ingested (metadata + full
+  # text) and viewed/downloaded from disk with zero Companies House API calls.
   # ---------------------------------------------------------------------------
   # frc-codex-server:
+  #   volumes:
+  #     - /path/on/host/AccountsData:/data/ch-archives:ro
+  #
+  # frc-codex-lambda:
+  #   environment:
+  #     LOCAL_ARCHIVE_DIRECTORY: "/data/ch-archives"
   #   volumes:
   #     - /path/on/host/AccountsData:/data/ch-archives:ro
 

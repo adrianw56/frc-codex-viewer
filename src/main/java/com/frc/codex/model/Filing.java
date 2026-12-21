@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 import com.frc.codex.clients.companieshouse.FilingFormat;
+import com.frc.codex.clients.companieshouse.LocalArchiveUri;
 
 public class Filing {
 	private static final DateTimeFormatter DISPLAY_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
@@ -128,6 +129,17 @@ public class Filing {
 		return downloadUrl;
 	}
 
+	public boolean isLocalArchive() {
+		return LocalArchiveUri.isLocalArchiveUri(downloadUrl);
+	}
+
+	public String getIxbrlDownloadUrl() {
+		if (isLocalArchive() && filingId != null) {
+			return "download/" + filingId.toString() + "/ixbrl";
+		}
+		return downloadUrl;
+	}
+
 	public String getCompanyName() {
 		return companyName;
 	}
@@ -231,6 +243,9 @@ public class Filing {
 	}
 
 	public String getExternalViewUrl() {
+		if (isLocalArchive()) {
+			return downloadUrl;
+		}
 		if (getRegistryCode().equals(RegistryCode.FCA.getCode()) ){
 			return externalViewUrl;
 		}

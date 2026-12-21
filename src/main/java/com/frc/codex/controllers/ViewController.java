@@ -6,6 +6,7 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -32,6 +33,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
 
 import com.frc.codex.clients.companieshouse.FilingFormat;
+import com.frc.codex.clients.companieshouse.LocalArchiveUri;
 import com.frc.codex.database.DatabaseManager;
 import com.frc.codex.fulltext.FullTextSearchService;
 import com.frc.codex.indexer.LambdaManager;
@@ -40,6 +42,7 @@ import com.frc.codex.model.FilingPayload;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.ImportCutoffSettings;
+import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.OimFormat;
 import com.frc.codex.model.RegistryCode;
 import com.frc.codex.oim.ReportPackageProvider;
@@ -185,6 +188,46 @@ public class ViewController {
 		return model;
 	}
 
+	@GetMapping("/download/{filingId}/ixbrl")
+	@ResponseBody
+	public void downloadIxbrl(
+			HttpServletResponse response,
+			@PathVariable("filingId") String filingId
+	) throws IOException {
+		UUID filingUuid = UUID.fromString(filingId);
+		Filing filing = getAccessibleFiling(filingUuid);
+		if (!filing.isLocalArchive()) {
+			response.sendRedirect(filing.getDownloadUrl());
+			return;
+		}
+		LocalArchiveSettings localSettings = databaseManager.getLocalArchiveSettings();
+		if (localSettings == null || localSettings.directoryPath() == null || localSettings.directoryPath().isBlank()) {
+			throw new ResponseStatusException(NOT_FOUND, "Local archive directory is not configured.");
+		}
+		LocalArchiveUri.Parsed parsed = LocalArchiveUri.parse(filing.getDownloadUrl());
+		if (parsed == null) {
+			throw new ResponseStatusException(NOT_FOUND, "Invalid local archive reference.");
+		}
+		byte[] bytes;
+		try {
+			bytes = LocalArchiveUri.readEntryBytes(Path.of(localSettings.directoryPath().trim()), filing.getDownloadUrl());
+		} catch (IOException e) {
+			LOG.warn("Unable to read local archive entry for filing {}: {}", filingId, e.getMessage());
+			throw new ResponseStatusException(NOT_FOUND, "Local archive filing not found.");
+		}
+		String filename = parsed.entryBasename();
+		String contentType = filename.toLowerCase().endsWith(".zip")
+				? "application/zip"
+				: MediaType.APPLICATION_XHTML_XML_VALUE;
+		response.setStatus(HttpStatus.OK.value());
+		response.setContentType(contentType);
+		response.setHeader("Content-Disposition", "attachment; filename=\"" + filename + "\"");
+		response.setContentLength(bytes.length);
+		try (OutputStream out = response.getOutputStream()) {
+			out.write(bytes);
+		}
+	}
+
 	@GetMapping("/download/{filingId}/{format}")
 	@ResponseBody
 	public ModelAndView download(
@@ -248,6 +291,29 @@ public class ViewController {
 		UUID filingUuid = UUID.fromString(filingId);
 		Filing filing = getAccessibleFiling(filingUuid);
 		if (!filingSupportsPreview(filing)) {
+			return;
+		}
+		if (filing.isLocalArchive()) {
+			LocalArchiveSettings localSettings = databaseManager.getLocalArchiveSettings();
+			if (localSettings == null || localSettings.directoryPath() == null || localSettings.directoryPath().isBlank()) {
+				response.setStatus(HttpStatus.NOT_FOUND.value());
+				return;
+			}
+			try {
+				byte[] bytes = LocalArchiveUri.readEntryBytes(
+						Path.of(localSettings.directoryPath().trim()),
+						filing.getDownloadUrl()
+				);
+				response.setStatus(HttpStatus.OK.value());
+				response.setContentType(MediaType.APPLICATION_XHTML_XML_VALUE);
+				response.setContentLength(bytes.length);
+				try (OutputStream out = response.getOutputStream()) {
+					out.write(bytes);
+				}
+			} catch (IOException e) {
+				LOG.warn("Unable to serve local archive preview for filing {}: {}", filingId, e.getMessage());
+				response.setStatus(HttpStatus.NOT_FOUND.value());
+			}
 			return;
 		}
 		String filingUrl = filing.getExternalViewUrl();
