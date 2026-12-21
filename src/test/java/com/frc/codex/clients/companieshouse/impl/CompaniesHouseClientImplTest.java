@@ -1,9 +1,13 @@
 package com.frc.codex.clients.companieshouse.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+
+import java.time.LocalDateTime;
 
 import org.junit.jupiter.api.Test;
 
@@ -17,8 +21,51 @@ class CompaniesHouseClientImplTest {
 		CompaniesHouseConfig config = mock(CompaniesHouseConfig.class);
 		when(config.restApiKey()).thenReturn(null);
 		when(config.streamApiKey()).thenReturn(null);
+		when(config.rapidRateLimit()).thenReturn(20);
+		when(config.rapidRateWindow()).thenReturn(10_000);
 		CompaniesHouseRateLimiter rateLimiter = mock(CompaniesHouseRateLimiter.class);
 		return new CompaniesHouseClientImpl(config, rateLimiter);
+	}
+
+	@Test
+	void usesSeparateRateLimitersForInformationAndDocumentApis() {
+		CompaniesHouseConfig config = mock(CompaniesHouseConfig.class);
+		when(config.restApiKey()).thenReturn(null);
+		when(config.streamApiKey()).thenReturn(null);
+		when(config.rapidRateLimit()).thenReturn(20);
+		when(config.rapidRateWindow()).thenReturn(10_000);
+		CompaniesHouseRateLimiter infoRateLimiter = mock(CompaniesHouseRateLimiter.class);
+
+		CompaniesHouseClientImpl client = new CompaniesHouseClientImpl(config, infoRateLimiter);
+
+		assertSame(infoRateLimiter, client.getInformationRateLimiter());
+		assertNotSame(infoRateLimiter, client.getDocumentRateLimiter());
+	}
+
+	@Test
+	void parseFilingExtractsActionDateAndDocumentMetadataUrl() throws Exception {
+		CompaniesHouseClientImpl client = createClient();
+		String json = """
+				{
+				  "action_date": "2025-12-31",
+				  "category": "accounts",
+				  "date": "2026-03-01",
+				  "transaction_id": "tx789",
+				  "links": {
+				    "document_metadata": "https://document-api.company-information.service.gov.uk/document/docXYZ",
+				    "self": "/company/01234567/filing-history/tx789"
+				  }
+				}
+				""";
+
+		CompaniesHouseFiling filing = client.parseFiling(json, "01234567");
+
+		assertEquals(LocalDateTime.of(2025, 12, 31, 0, 0), filing.actionDate());
+		assertEquals("tx789", filing.transactionId());
+		assertEquals(
+				"https://document-api.company-information.service.gov.uk/document/docXYZ",
+				filing.documentMetadataUrl()
+		);
 	}
 
 	@Test

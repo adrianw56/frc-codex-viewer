@@ -17,6 +17,7 @@ from processor.processor import Processor
 from processor.processor_options import ProcessorOptions
 
 logger = logging.getLogger(__name__)
+_HTTP_SESSION = requests.Session()
 
 
 def _extract_filename(filing_url: str, response: requests.Response) -> str:
@@ -56,7 +57,7 @@ def _run_metadata_only(event):
     }
     try:
         dl_start = time.perf_counter()
-        response = requests.get(filing_url, timeout=60)
+        response = _HTTP_SESSION.get(filing_url, timeout=60)
         response.raise_for_status()
         download_time = time.perf_counter() - dl_start
         filename = _extract_filename(filing_url, response)

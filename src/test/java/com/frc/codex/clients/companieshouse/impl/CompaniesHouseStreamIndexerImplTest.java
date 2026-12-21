@@ -109,7 +109,8 @@ class CompaniesHouseStreamIndexerImplTest {
 				"tx-old-dd",
 				null,
 				null,
-				"tx-old-dd"
+				"tx-old-dd",
+				"https://document-api.company-information.service.gov.uk/document/doc-old"
 		);
 
 		when(databaseManager.getStreamEvents(10L)).thenReturn(List.of(event));
@@ -118,14 +119,67 @@ class CompaniesHouseStreamIndexerImplTest {
 		when(databaseManager.filingExists("CH", "tx-old-dd")).thenReturn(false);
 		when(databaseManager.getImportCutoffSettings())
 				.thenReturn(new ImportCutoffSettings(LocalDate.of(2024, 1, 1), true));
-		when(companiesHouseClient.getCompanyFilingUrl("01234567", "res-2"))
-				.thenReturn(new FilingUrl(FilingFormat.XHTML, "https://doc/1"));
-		when(companiesHouseClient.getFiling("01234567", "tx-old-dd")).thenReturn(fullFiling);
+		when(companiesHouseClient.getFiling("01234567", "res-2")).thenReturn(fullFiling);
 
 		indexer.run(() -> true);
 
+		verify(companiesHouseClient, times(1)).getFiling("01234567", "res-2");
+		verify(companiesHouseClient, never()).getDocumentFilingUrl(any());
 		verify(companiesHouseClient, never()).getCompany(any());
 		verify(databaseManager, never()).createFiling(any(NewFilingRequest.class));
+		verify(databaseManager, times(1)).deleteStreamEvent(eventId);
+	}
+
+	@Test
+	void fetchesFullFilingOnlyOnceWhenStreamEventLacksDocumentMetadataAndActionDate() throws Exception {
+		UUID eventId = UUID.randomUUID();
+		StreamEvent event = StreamEvent.builder()
+				.streamEventId(eventId.toString())
+				.json("{\"event\":\"no-doc-meta\"}")
+				.build();
+		String docMetaUrl = "https://document-api.company-information.service.gov.uk/document/doc456";
+		CompaniesHouseFiling streamFiling = new CompaniesHouseFiling(
+				null,
+				"accounts",
+				"01234567",
+				LocalDateTime.of(2026, 3, 1, 0, 0),
+				"changed",
+				"tx-single",
+				"filing-history",
+				103L,
+				"tx-single"
+		);
+		CompaniesHouseFiling fullFiling = new CompaniesHouseFiling(
+				LocalDateTime.of(2025, 12, 31, 0, 0),
+				"accounts",
+				"01234567",
+				LocalDateTime.of(2026, 3, 1, 0, 0),
+				null,
+				"tx-single",
+				null,
+				null,
+				"tx-single",
+				docMetaUrl
+		);
+
+		when(databaseManager.getStreamEvents(10L)).thenReturn(List.of(event));
+		when(companiesHouseClient.parseStreamedFiling("{\"event\":\"no-doc-meta\"}")).thenReturn(streamFiling);
+		when(companiesHouseClient.excludeCategory("accounts")).thenReturn(false);
+		when(databaseManager.filingExists("CH", "tx-single")).thenReturn(false);
+		when(databaseManager.getImportCutoffSettings()).thenReturn(ImportCutoffSettings.disabled());
+		when(companiesHouseClient.getFiling("01234567", "tx-single")).thenReturn(fullFiling);
+		when(companiesHouseClient.getDocumentFilingUrl(docMetaUrl))
+				.thenReturn(new FilingUrl(FilingFormat.XHTML, "https://doc/456"));
+		when(databaseManager.getCompanyName("01234567")).thenReturn("CACHED CO LTD");
+		when(databaseManager.createFiling(any(NewFilingRequest.class))).thenReturn(UUID.randomUUID());
+
+		indexer.run(() -> true);
+
+		verify(companiesHouseClient, times(1)).getFiling("01234567", "tx-single");
+		verify(companiesHouseClient, times(1)).getDocumentFilingUrl(docMetaUrl);
+		verify(companiesHouseClient, never()).getCompanyFilingUrl(any(), any());
+		verify(companiesHouseClient, never()).getCompany(any());
+		verify(databaseManager, times(1)).createFiling(any(NewFilingRequest.class));
 		verify(databaseManager, times(1)).deleteStreamEvent(eventId);
 	}
 

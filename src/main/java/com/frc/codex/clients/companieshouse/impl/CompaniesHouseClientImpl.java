@@ -18,6 +18,7 @@ import java.util.function.Predicate;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpStatusCodeException;
@@ -50,20 +51,35 @@ public class CompaniesHouseClientImpl implements CompaniesHouseClient {
 	private final Logger LOG = LoggerFactory.getLogger(CompaniesHouseClientImpl.class);
 	private final CompaniesHouseConfig config;
 	private final CompaniesHouseHttpClient document;
+	private final CompaniesHouseRateLimiter documentRateLimiter;
 	private final boolean enabled;
 	private final CompaniesHouseHttpClient information;
+	private final CompaniesHouseRateLimiter informationRateLimiter;
 	public final CompaniesHouseStreamClient stream;
 	private final HashSet<String> companiesHouseExcludeCategories;
 	private final HashSet<String> companiesHouseIncludeCategories;
 
+	@Autowired
 	public CompaniesHouseClientImpl(CompaniesHouseConfig config, CompaniesHouseRateLimiter rateLimiter) {
+		// Companies House enforces separate 600 req / 5 min rate limit windows for the
+		// Information API (api.companieshouse.gov.uk) and Document API (document-api.companieshouse.gov.uk).
+		this(config, rateLimiter, new CompaniesHouseRateLimiterImpl(config));
+	}
+
+	CompaniesHouseClientImpl(
+			CompaniesHouseConfig config,
+			CompaniesHouseRateLimiter informationRateLimiter,
+			CompaniesHouseRateLimiter documentRateLimiter
+	) {
 		this.config = requireNonNull(config);
+		this.informationRateLimiter = requireNonNull(informationRateLimiter);
+		this.documentRateLimiter = requireNonNull(documentRateLimiter);
 		String restApiKey = config.restApiKey();
 		String streamApiKey = config.streamApiKey();
 		if (restApiKey != null && streamApiKey != null) {
 			this.enabled = true;
-			this.document = new CompaniesHouseHttpClient(rateLimiter, new RestTemplate(), config.documentApiBaseUrl(), config.restApiKey());
-			this.information = new CompaniesHouseHttpClient(rateLimiter, new RestTemplate(), config.informationApiBaseUrl(), config.restApiKey());
+			this.document = new CompaniesHouseHttpClient(documentRateLimiter, new RestTemplate(), config.documentApiBaseUrl(), config.restApiKey());
+			this.information = new CompaniesHouseHttpClient(informationRateLimiter, new RestTemplate(), config.informationApiBaseUrl(), config.restApiKey());
 			this.stream = new CompaniesHouseStreamClient(config.streamApiBaseUrl(), config.streamApiKey());
 		} else {
 			LOG.info("Companies House API key(s) not set. Client disabled.");
@@ -283,9 +299,26 @@ public class CompaniesHouseClientImpl implements CompaniesHouseClient {
 		return filingUrl;
 	}
 
+	CompaniesHouseRateLimiter getInformationRateLimiter() {
+		return informationRateLimiter;
+	}
+
+	CompaniesHouseRateLimiter getDocumentRateLimiter() {
+		return documentRateLimiter;
+	}
+
 	public CompaniesHouseFiling getFiling(String companyNumber, String filingId) throws JacksonException {
 		throwExceptionIfDisabled();
-		String json = information.get("/company/" + companyNumber + "/filing-history/" + filingId);
+		String json;
+		try {
+			json = information.get("/company/" + companyNumber + "/filing-history/" + filingId);
+		} catch (HttpStatusCodeException e) {
+			if (e.getStatusCode() == HttpStatus.NOT_FOUND) {
+				LOG.warn("Filing not found: companyNumber={} filingId={}", companyNumber, filingId, e);
+				return null;
+			}
+			throw e;
+		}
 		return parseFiling(json, companyNumber);
 	}
 
@@ -311,6 +344,11 @@ public class CompaniesHouseClientImpl implements CompaniesHouseClient {
 		String category = data.get("category").asText();
 		LocalDateTime date = parseDate(data.get("date"));
 		String transactionId = data.get("transaction_id").asText();
+		String documentMetadataUrl = null;
+		JsonNode links = data.get("links");
+		if (links != null && links.hasNonNull("document_metadata")) {
+			documentMetadataUrl = links.get("document_metadata").asText();
+		}
 		return new CompaniesHouseFiling(
 				actionDate,
 				category,
@@ -320,7 +358,8 @@ public class CompaniesHouseClientImpl implements CompaniesHouseClient {
 				transactionId,
 				null,
 				null,
-				transactionId
+				transactionId,
+				documentMetadataUrl
 		);
 	}
 

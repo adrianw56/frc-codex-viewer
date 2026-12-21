@@ -94,30 +94,56 @@ public class CompaniesHouseStreamIndexerImpl implements CompaniesHouseStreamInde
 			return timepoint;
 		}
 		// Check if an IXBRL document is associated with the filing.
-		// Prefer the document_metadata URL already present in the stream payload to avoid a redundant
-		// /filing-history/{id} API call on every stream event.
-		FilingUrl filingUrl;
-		if (companiesHouseFiling.documentMetadataUrl() != null && !companiesHouseFiling.documentMetadataUrl().isBlank()) {
-			filingUrl = companiesHouseClient.getDocumentFilingUrl(companiesHouseFiling.documentMetadataUrl());
-		} else {
-			filingUrl = companiesHouseClient.getCompanyFilingUrl(
+		// Prefer the document_metadata URL already present in the stream payload to avoid a
+		// /filing-history/{id} API call on every stream event. When it is absent, fetch the full
+		// filing once to obtain both document_metadata and action_date without a second call later.
+		LocalDateTime documentDate = companiesHouseFiling.actionDate();
+		String documentMetadataUrl = companiesHouseFiling.documentMetadataUrl();
+		boolean fetchedFullFiling = false;
+		if (documentMetadataUrl == null || documentMetadataUrl.isBlank()) {
+			String filingLookupId = companiesHouseFiling.resourceId() != null
+					? companiesHouseFiling.resourceId()
+					: companiesHouseFiling.transactionId();
+			CompaniesHouseFiling fullFiling = companiesHouseClient.getFiling(
 					companiesHouseFiling.companyNumber(),
-					companiesHouseFiling.resourceId()
+					filingLookupId
 			);
+			fetchedFullFiling = true;
+			if (fullFiling == null) {
+				LOG.debug("CH filing stream event: Skipped {}, filing not found.", companiesHouseFiling.transactionId());
+				return timepoint;
+			}
+			if (documentDate == null) {
+				documentDate = fullFiling.actionDate();
+			}
+			documentMetadataUrl = fullFiling.documentMetadataUrl();
+			// Re-check cutoff before hitting the Document API if documentDate was just populated
+			cutoffSettings = databaseManager.getImportCutoffSettings();
+			if (cutoffSettings != null && cutoffSettings.isExcluded(companiesHouseFiling.date(), documentDate)) {
+				LOG.debug("CH filing stream event: Skipped {}, before import cutoff date.", companiesHouseFiling.transactionId());
+				return timepoint;
+			}
 		}
+		if (documentMetadataUrl == null || documentMetadataUrl.isBlank()) {
+			LOG.debug("CH filing stream event: Skipped {}, no document metadata URL.", companiesHouseFiling.transactionId());
+			return timepoint;
+		}
+
+		FilingUrl filingUrl = companiesHouseClient.getDocumentFilingUrl(documentMetadataUrl);
 		if (filingUrl == null) {
 			LOG.debug("CH filing stream event: Skipped {}, no IXBRL documents.", companiesHouseFiling.transactionId());
 			return timepoint;
 		}
 
-		// Retrieve document date
-		LocalDateTime documentDate = companiesHouseFiling.actionDate();
-		if (documentDate == null) {
+		// Retrieve document date if it wasn't on the stream event and we haven't already fetched the full filing
+		if (documentDate == null && !fetchedFullFiling) {
 			CompaniesHouseFiling fullFiling = companiesHouseClient.getFiling(
 					companiesHouseFiling.companyNumber(),
 					companiesHouseFiling.transactionId()
 			);
-			documentDate = fullFiling.actionDate();
+			if (fullFiling != null) {
+				documentDate = fullFiling.actionDate();
+			}
 		}
 		// Re-check cutoff now that documentDate may have been populated from the full filing
 		cutoffSettings = databaseManager.getImportCutoffSettings();
