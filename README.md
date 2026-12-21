@@ -11,11 +11,25 @@ To build and test:
 ```
 
 ### Processor
-As standalone application: Receives jobs from an SQS queue, processes them, 
-published the result assets to S3, and pushes notification to another SQS queue.
+As standalone application: Receives jobs from an SQS queue, processes them,
+publishes the result assets to S3, and pushes a notification to another SQS queue.
 
-As AWS Lambda function: Can be manually invoked for individual generations. Publishes
-result assets to S3 and includes result details in invocation response.
+As AWS Lambda function: Supports two invocation modes:
+- **Full processing (`"metadata_only": false`, default):** Runs Arelle to generate the
+  iXBRL viewer and OIM (xBRL-CSV / xBRL-JSON) packages, uploads assets to S3, and returns
+  extracted filing metadata in the invocation response.
+- **Metadata-only indexing (`"metadata_only": true`):** Downloads the filing and extracts
+  the five searchable UK taxonomy fields (`EntityDormantTruefalse`,
+  `AccountingStandardsApplied`, `AccountsStatusAuditedOrUnaudited`, `AccountsType`, and
+  `LegalFormEntity`) directly from the XHTML/ZIP package without invoking Arelle or
+  uploading to S3.
+
+> [!NOTE]
+> The Lambda Docker image pre-seeds Arelle's bundled XBRL schemas into
+> `/tmp/_HTTP_CACHE` and `${LAMBDA_TASK_ROOT}/_http_cache_seed` (copied into
+> `/tmp/_HTTP_CACHE` on AWS Lambda cold starts) to avoid repeated requests to `www.xbrl.org`.
+> When running locally (`AWS=false`), the server automatically serializes Lambda calls
+> because the local Lambda Runtime Interface Emulator handles one request at a time.
 
 To install dependencies:
 ```bash
@@ -61,7 +75,11 @@ COMPANIES_HOUSE_STREAM_API_KEY=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX
 ```
 
 #### Local Configuration
-If desired, add `./dev/compose-local.yml` (untracked) to customize Docker compose configuration.
+If desired, copy the example override file to `./dev/compose-local.yml` (gitignored) to customize Docker Compose configuration:
+
+```bash
+cp dev/compose-local.yml.example dev/compose-local.yml
+```
 
 Example `./dev/compose-local.yml`:
 ```yaml
@@ -75,6 +93,11 @@ services:
       # Persists the S3 buckets and their contents in the tmp directory between startups
       - ./tmp/localstack:/var/lib/localstack
 ```
+
+> [!IMPORTANT]
+> Postgres and LocalStack should either **both** persist or **both** reset. Persisting
+> Postgres without LocalStack leaves filings marked `completed` while their rendered viewer
+> and OIM files in S3 are wiped, resulting in 404 errors when opening viewers.
 
 ### Compose
 To build images and compose services:
@@ -114,6 +137,36 @@ npx playwright show-report playwright/artifacts/report
 
 ## Features
 
+### Search, Advanced Search & Pagination
+- **Empty text searches:** Searching with a blank company name/number input is supported
+  to browse or filter solely by dates, registry, or taxonomy fields.
+- **Pagination defaults:** Results default to **25 per page** with **no page cap**
+  (`SEARCH_PAGE_SIZE=25`, `SEARCH_MAXIMUM_PAGES=0`). Set `SEARCH_MAXIMUM_PAGES` to a
+  positive integer to enforce a page limit.
+- **Advanced search:** Includes a **Document Date** range filter and five indexed UK
+  taxonomy facet filters:
+  - Entity Dormant
+  - Accounting Standards Applied
+  - Accounts Status (Audited or Unaudited)
+  - Accounts Type
+  - Legal Form Entity
+
+  Each facet supports standard taxonomy values along with **Other** (non-standard populated
+  values) and **Unknown** (missing/blank values). Individual fields can be toggled on or
+  off from the Admin dashboard.
+
+### CSV Export
+Search results can be downloaded as a CSV file via `GET /export` (using the **Export
+results as CSV** link on the results page). Exports stream up to 50,000 matching filings
+including company details, dates, taxonomy fields, and direct viewer URLs, with formula
+injection sanitization applied to exported cells.
+
+### Lightweight Metadata Indexing
+A scheduled server task (`LAMBDA_PREPROCESSING_CONCURRENCY`, default `1`; set to `0` to
+disable) invokes the Lambda function in `metadata_only` mode for non-deleted,
+non-completed filings whose `metadata_indexed_at` is `NULL`. Newly discovered Companies
+House filings are prioritized ahead of FCA filings.
+
 ### Admin
 An admin area exists at `/admin` for managing the filing index.
 This area is not intended to be used in a production environment.
@@ -126,7 +179,34 @@ This will require a user to first navigate to `/admin/login/{ADMIN_KEY}` to gain
 > [!WARNING]
 > This authentication is not secure and should not be used in a production environment.
 
-### Linting with Ruff
+Admin dashboard capabilities include:
+- **Indexed Fields Coverage:** Displays populated/blank counts and coverage percentages
+  across all non-deleted filings.
+- **Frontend Search Fields:** Toggles which fields appear in the frontend Advanced search
+  section (persisted in `search_field_settings`; disables the section entirely if all
+  fields are unchecked).
+- **Configuration:** Displays active Companies House (including Daily, Monthly, and
+  Historic archive flags) and FCA settings.
+- **Admin Tools:**
+  - **Queue Company Number** (`POST /admin/company/queue`): Queues or re-queues a Companies
+    House company number so the indexer fetches its full accounts filing history.
+  - **Reset Filing** (`POST /admin/filing/reset`): Resets a single filing to `pending` and
+    clears its extracted metadata.
+  - **Reimport All Filings** (`POST /admin/filing/reset-all`): Resets all non-deleted
+    filings to `pending` and clears extracted taxonomy metadata so they are re-indexed.
+
+## Key Configuration Environment Variables
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `SEARCH_PAGE_SIZE` | `25` | Number of search results returned per page. |
+| `SEARCH_MAXIMUM_PAGES` | `0` | Maximum searchable pages (`0` disables the cap). |
+| `LAMBDA_PREPROCESSING_CONCURRENCY` | `1` | Concurrent metadata-only Lambda invocations (`0` disables background metadata indexing). |
+| `ENABLE_INDEXING_DAILY_ARCHIVES` | `false` | Enables Companies House daily archive discovery. |
+| `ENABLE_INDEXING_MONTHLY_ARCHIVES` | `false` | Enables Companies House monthly archive discovery. |
+| `ENABLE_INDEXING_ARCHIVE_ARCHIVES` | `false` | Enables Companies House historic archive discovery. |
+
+## Linting with Ruff
 
 frc-codex-viewer uses [Ruff][ruff] to lint the codebase. Make sure you've installed the
 development dependencies (`pip install -r requirements-dev.txt`), then run the
