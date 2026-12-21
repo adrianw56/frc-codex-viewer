@@ -18,6 +18,7 @@ import com.frc.codex.model.Company;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.IndexedFieldStats;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
@@ -32,6 +33,7 @@ import com.frc.codex.model.companieshouse.CompaniesHouseArchive;
 public class TestDatabaseManagerImpl implements DatabaseManager {
 	private List<Filing> stubbedSearchFilings = List.of();
 	private LocalArchiveSettings localArchiveSettings = LocalArchiveSettings.disabled();
+	private ImportCutoffSettings importCutoffSettings = ImportCutoffSettings.disabled();
 	private boolean fcaFilingsEnabled = true;
 	private boolean fullTextSearchEnabled = false;
 	private long fullTextIndexedCount = 0;
@@ -132,6 +134,12 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 		}
 		Map<UUID, Filing> byId = new LinkedHashMap<>();
 		for (Filing filing : stubbedSearchFilings) {
+			if (!fcaFilingsEnabled && RegistryCode.FCA.getCode().equalsIgnoreCase(filing.getRegistryCode())) {
+				continue;
+			}
+			if (importCutoffSettings.isExcluded(filing)) {
+				continue;
+			}
 			byId.put(filing.getFilingId(), filing);
 		}
 		List<Filing> ordered = new java.util.ArrayList<>();
@@ -215,6 +223,25 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 		this.localArchiveSettings = settings == null ? LocalArchiveSettings.disabled() : settings;
 	}
 
+	public ImportCutoffSettings getImportCutoffSettings() {
+		return importCutoffSettings;
+	}
+
+	public void updateImportCutoffSettings(ImportCutoffSettings settings) {
+		this.importCutoffSettings = settings == null ? ImportCutoffSettings.disabled() : settings;
+	}
+
+	public long getCutoffHiddenCount() {
+		if (!importCutoffSettings.isActive()) {
+			return 0L;
+		}
+		return stubbedSearchFilings.stream()
+				.filter(f -> !FilingStatus.DELETED.toString().equalsIgnoreCase(f.getStatus()))
+				.filter(f -> fcaFilingsEnabled || !RegistryCode.FCA.getCode().equalsIgnoreCase(f.getRegistryCode()))
+				.filter(importCutoffSettings::isExcluded)
+				.count();
+	}
+
 	public boolean isFcaFilingsEnabled() {
 		return fcaFilingsEnabled;
 	}
@@ -245,6 +272,7 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 		return stubbedSearchFilings.stream()
 				.filter(filing -> fcaFilingsEnabled
 						|| !RegistryCode.FCA.getCode().equalsIgnoreCase(filing.getRegistryCode()))
+				.filter(filing -> !importCutoffSettings.isExcluded(filing))
 				.filter(filing -> searchFilingsRequest == null
 						|| searchFilingsRequest.getRegistryCode() == null
 						|| searchFilingsRequest.getRegistryCode().isEmpty()

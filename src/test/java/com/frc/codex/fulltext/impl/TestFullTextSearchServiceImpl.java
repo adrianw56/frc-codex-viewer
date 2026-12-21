@@ -13,6 +13,7 @@ import com.frc.codex.fulltext.FullTextSearchException;
 import com.frc.codex.fulltext.FullTextSearchResult;
 import com.frc.codex.fulltext.FullTextSearchService;
 import com.frc.codex.model.Filing;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.SearchFilingsRequest;
 
 @Component
@@ -25,6 +26,7 @@ public class TestFullTextSearchServiceImpl implements FullTextSearchService {
 	private List<FullTextHit> stubbedHits = List.of();
 	private boolean failNextSearch = false;
 	private SearchFilingsRequest lastSearchRequest;
+	private ImportCutoffSettings lastImportCutoffSettings;
 
 	public TestFullTextSearchServiceImpl(DatabaseManager databaseManager) {
 		this.databaseManager = databaseManager;
@@ -37,6 +39,7 @@ public class TestFullTextSearchServiceImpl implements FullTextSearchService {
 		this.stubbedHits = List.of();
 		this.failNextSearch = false;
 		this.lastSearchRequest = null;
+		this.lastImportCutoffSettings = null;
 	}
 
 	public void setConfigured(boolean configured) {
@@ -61,6 +64,10 @@ public class TestFullTextSearchServiceImpl implements FullTextSearchService {
 
 	public SearchFilingsRequest getLastSearchRequest() {
 		return lastSearchRequest;
+	}
+
+	public ImportCutoffSettings getLastImportCutoffSettings() {
+		return lastImportCutoffSettings;
 	}
 
 	@Override
@@ -114,15 +121,26 @@ public class TestFullTextSearchServiceImpl implements FullTextSearchService {
 	public FullTextSearchResult search(
 			SearchFilingsRequest request,
 			boolean fcaFilingsEnabled,
-			Map<String, Boolean> searchFieldSettings
+			Map<String, Boolean> searchFieldSettings,
+			ImportCutoffSettings importCutoffSettings
 	) {
 		this.lastSearchRequest = request;
+		this.lastImportCutoffSettings = importCutoffSettings;
 		if (failNextSearch) {
 			failNextSearch = false;
 			throw new FullTextSearchException("Simulated OpenSearch failure");
 		}
-		int fromIndex = (int) Math.min(Math.max(0L, request.getOffset()), stubbedHits.size());
-		int toIndex = (int) Math.min(fromIndex + Math.max(1L, request.getLimit()), stubbedHits.size());
-		return new FullTextSearchResult(stubbedHits.size(), stubbedHits.subList(fromIndex, toIndex));
+		List<FullTextHit> visibleHits = stubbedHits.stream()
+				.filter(hit -> {
+					Filing f = databaseManager.getFiling(hit.filingId());
+					if (f == null) {
+						return true;
+					}
+					return importCutoffSettings == null || !importCutoffSettings.isExcluded(f);
+				})
+				.toList();
+		int fromIndex = (int) Math.min(Math.max(0L, request.getOffset()), visibleHits.size());
+		int toIndex = (int) Math.min(fromIndex + Math.max(1L, request.getLimit()), visibleHits.size());
+		return new FullTextSearchResult(visibleHits.size(), visibleHits.subList(fromIndex, toIndex));
 	}
 }
