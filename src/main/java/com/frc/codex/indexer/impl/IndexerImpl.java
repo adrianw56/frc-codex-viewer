@@ -378,24 +378,31 @@ public class IndexerImpl implements Indexer {
 		LOG.info("Completed FCA indexing at {}", fcaSessionLastEndedDate);
 	}
 
-	@Scheduled(initialDelay = 1, fixedDelay = 10, timeUnit = TimeUnit.MINUTES)
+	@Scheduled(initialDelay = 10, fixedDelay = 10, timeUnit = TimeUnit.SECONDS)
 	public void preprocessFcaViaLambda() throws InterruptedException {
 		int concurrency = properties.lambdaPreprocessingConcurrency();
 		if (concurrency < 1) {
 			return;
 		}
-		List<Filing> pendingCh = databaseManager.getFilingsNeedingMetadata(RegistryCode.COMPANIES_HOUSE);
-		List<Filing> pendingFca = databaseManager.getFilingsNeedingMetadata(RegistryCode.FCA);
-		LOG.info("Starting metadata-only indexing via Lambda (CH: {}, FCA: {}).", pendingCh.size(), pendingFca.size());
-		Queue<Filing> filings = new LinkedList<>(pendingCh);
-		filings.addAll(pendingFca);
+		Queue<Filing> fcaQueue = new LinkedList<>();
+		boolean fcaLoaded = false;
 		@SuppressWarnings("unchecked")
 		CompletableFuture<InvokeResponse>[] futures = new CompletableFuture[concurrency];
-		while (Arrays.stream(futures).anyMatch(Objects::nonNull) || !filings.isEmpty()) {
+		while (true) {
+			boolean submitted = false;
 			for (int i = 0; i < futures.length; i++) {
 				CompletableFuture<InvokeResponse> future = futures[i];
 				if (future == null) {
-					Filing filing = filings.poll();
+					// Always prioritize newly discovered CH filings ahead of FCA filings.
+					List<Filing> pendingCh = databaseManager.getFilingsNeedingMetadata(RegistryCode.COMPANIES_HOUSE);
+					Filing filing = pendingCh.isEmpty() ? null : pendingCh.get(0);
+					if (filing == null) {
+						if (!fcaLoaded) {
+							fcaQueue.addAll(databaseManager.getFilingsNeedingMetadata(RegistryCode.FCA));
+							fcaLoaded = true;
+						}
+						filing = fcaQueue.poll();
+					}
 					if (filing == null) {
 						continue;
 					}
@@ -409,6 +416,7 @@ public class IndexerImpl implements Indexer {
 							true
 					));
 					futures[i] = future;
+					submitted = true;
 				} else if (future.isDone()) {
 					futures[i] = null;
 					InvokeResponse response;
@@ -425,6 +433,9 @@ public class IndexerImpl implements Indexer {
 					LOG.info("Completed metadata-only indexing of filing via Lambda: {}", result.getFilingId());
 					databaseManager.applyFilingResult(result);
 				}
+			}
+			if (!submitted && Arrays.stream(futures).allMatch(Objects::isNull)) {
+				break;
 			}
 			Thread.sleep(200);
 		}
