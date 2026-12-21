@@ -110,35 +110,59 @@ class IxbrlViewerWorker(Worker):
             legal_form_entity=result.legal_form_entity,
         )
 
-    def _get_value_by_local_name(self, model_xbrl, local_name: str):
+    def _sorted_facts(self, model_xbrl, local_name: str) -> list:
         facts = model_xbrl.factsByLocalName.get(local_name, [])
+        return sorted(
+            facts,
+            key=lambda fact: (
+                getattr(fact, "contextID", "") or "",
+                str(getattr(fact, "xValue", "") or ""),
+            ),
+        )
+
+    def _get_value_by_local_name(self, model_xbrl, local_name: str):
+        facts = self._sorted_facts(model_xbrl, local_name)
         if facts:
-            return next(iter(facts)).xValue
+            return facts[0].xValue
         return None
 
     def _get_boolean_by_local_name(self, model_xbrl, local_name: str) -> bool | None:
-        value = self._get_value_by_local_name(model_xbrl, local_name)
-        if value is None:
+        for fact in self._sorted_facts(model_xbrl, local_name):
+            value = fact.xValue
+            if value is None:
+                continue
+            if isinstance(value, bool):
+                return value
+            text = str(value).strip().lower()
+            if text in ("true", "1", "yes"):
+                return True
+            if text in ("false", "0", "no"):
+                return False
+        return None
+
+    def _get_dimension_member(self, context, dimension_local_name: str) -> str | None:
+        if context is None:
             return None
-        if isinstance(value, bool):
-            return value
-        text = str(value).strip().lower()
-        if text in ("true", "1", "yes"):
-            return True
-        if text in ("false", "0", "no"):
-            return False
+        for dim_qname, dim_value in getattr(context, "qnameDims", {}).items():
+            if getattr(dim_qname, "localName", None) == dimension_local_name:
+                member_qname = getattr(dim_value, "memberQname", None)
+                if member_qname is not None and getattr(member_qname, "localName", None):
+                    return str(member_qname.localName).strip() or None
         return None
 
     def _get_string_by_local_name(self, model_xbrl, local_name: str, dimension_local_name: str | None = None) -> str | None:
-        facts = model_xbrl.factsByLocalName.get(local_name, [])
-        if facts:
-            fact = next(iter(facts))
-            if dimension_local_name and fact.context is not None:
-                for dim_qname, dim_value in getattr(fact.context, "qnameDims", {}).items():
-                    if getattr(dim_qname, "localName", None) == dimension_local_name:
-                        member_qname = getattr(dim_value, "memberQname", None)
-                        if member_qname is not None and getattr(member_qname, "localName", None):
-                            return str(member_qname.localName).strip() or None
+        facts = self._sorted_facts(model_xbrl, local_name)
+        if dimension_local_name:
+            for fact in facts:
+                member = self._get_dimension_member(fact.context, dimension_local_name)
+                if member:
+                    return member
+            contexts = getattr(model_xbrl, "contexts", {})
+            for context_id in sorted(contexts.keys()):
+                member = self._get_dimension_member(contexts[context_id], dimension_local_name)
+                if member:
+                    return member
+        for fact in facts:
             value = fact.xValue
             if value is not None:
                 if hasattr(value, "localName") and value.localName:
@@ -148,13 +172,6 @@ class IxbrlViewerWorker(Worker):
                 # Ignore raw HTML fragments or lengthy prose blocks.
                 if text and "<" not in text and ">" not in text and len(text) <= 100:
                     return text
-        if dimension_local_name:
-            for context in getattr(model_xbrl, "contexts", {}).values():
-                for dim_qname, dim_value in getattr(context, "qnameDims", {}).items():
-                    if getattr(dim_qname, "localName", None) == dimension_local_name:
-                        member_qname = getattr(dim_value, "memberQname", None)
-                        if member_qname is not None and getattr(member_qname, "localName", None):
-                            return str(member_qname.localName).strip() or None
         return None
 
     def _is_report_package(self, filing_download: FilingDownloadResult) -> bool:

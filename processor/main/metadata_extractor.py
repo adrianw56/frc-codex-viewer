@@ -28,7 +28,9 @@ CONCEPT_TO_FIELD = {
 }
 
 DORMANT_CONCEPT = "EntityDormantTruefalse"
-BALANCE_SHEET_DATE_CONCEPT = "BalanceSheetDate"
+
+_TRUE_FORMATS = {"fixed-true", "fixedtrue", "booleantrue"}
+_FALSE_FORMATS = {"fixed-false", "fixedfalse", "booleanfalse"}
 
 _RE_EXPLICIT_MEMBER = re.compile(
     r"<(?:\w+:)?explicitMember\b[^>]*\bdimension\s*=\s*['\"]([^'\"]+)['\"][^>]*>\s*([^<\s]+)\s*</(?:\w+:)?explicitMember>",
@@ -39,6 +41,7 @@ _RE_NON_NUMERIC = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _RE_ATTR_NAME = re.compile(r"\bname\s*=\s*['\"]([^'\"]+)['\"]", re.IGNORECASE)
+_RE_ATTR_FORMAT = re.compile(r"\bformat\s*=\s*['\"]([^'\"]+)['\"]", re.IGNORECASE)
 _RE_TAG = re.compile(r"<[^>]+>")
 
 
@@ -50,6 +53,17 @@ def _local_name(qname: str | None) -> str:
     if ":" in qname:
         return qname.rsplit(":", 1)[-1].strip()
     return qname.strip()
+
+
+def _parse_bool_from_format(fmt: str | None) -> bool | None:
+    if not fmt:
+        return None
+    local = _local_name(fmt).lower()
+    if local in _TRUE_FORMATS:
+        return True
+    if local in _FALSE_FORMATS:
+        return False
+    return None
 
 
 def _parse_bool(raw: str | None) -> bool | None:
@@ -100,7 +114,10 @@ def _extract_from_xhtml_regex(text: str, result: dict[str, Any]) -> None:
         concept = _local_name(name_match.group(1))
         inner_raw = match.group(2).strip()
         if concept == DORMANT_CONCEPT and result["entity_dormant"] is None:
-            parsed = _parse_bool(_RE_TAG.sub("", inner_raw).strip())
+            format_match = _RE_ATTR_FORMAT.search(attrs)
+            parsed = _parse_bool_from_format(format_match.group(1) if format_match else None)
+            if parsed is None:
+                parsed = _parse_bool(_RE_TAG.sub("", inner_raw).strip())
             if parsed is not None:
                 result["entity_dormant"] = parsed
         elif concept in CONCEPT_TO_FIELD:
@@ -115,9 +132,14 @@ def _extract_from_xhtml_bytes(data: bytes, result: dict[str, Any]) -> None:
     """Extract metadata from a single XHTML/HTML document."""
     inline_candidates: dict[str, str] = {}
     parsed_xml = False
+    non_numeric_depth = 0
     try:
-        for _event, elem in ET.iterparse(io.BytesIO(data), events=("end",)):
+        for event, elem in ET.iterparse(io.BytesIO(data), events=("start", "end")):
             tag = _local_name(elem.tag)
+            if event == "start":
+                if tag == "nonNumeric":
+                    non_numeric_depth += 1
+                continue
             if tag == "explicitMember":
                 dim_local = _local_name(elem.attrib.get("dimension"))
                 field = DIMENSION_TO_FIELD.get(dim_local)
@@ -126,19 +148,22 @@ def _extract_from_xhtml_bytes(data: bytes, result: dict[str, Any]) -> None:
                     if member_local:
                         result[field] = member_local
             elif tag == "nonNumeric":
+                non_numeric_depth = max(0, non_numeric_depth - 1)
                 concept = _local_name(elem.attrib.get("name"))
                 if concept == DORMANT_CONCEPT and result["entity_dormant"] is None:
-                    raw = "".join(elem.itertext())
-                    parsed = _parse_bool(raw)
+                    parsed = _parse_bool_from_format(elem.attrib.get("format"))
+                    if parsed is None:
+                        parsed = _parse_bool("".join(elem.itertext()))
                     if parsed is not None:
                         result["entity_dormant"] = parsed
                 elif concept in CONCEPT_TO_FIELD:
                     field = CONCEPT_TO_FIELD[concept]
-                    if field not in inline_candidates:
-                        cleaned = _clean_text("".join(elem.itertext()))
+                    if field not in inline_candidates and len(elem) == 0:
+                        cleaned = _clean_text(elem.text)
                         if cleaned:
                             inline_candidates[field] = cleaned
-            elem.clear()
+            if non_numeric_depth == 0:
+                elem.clear()
         parsed_xml = True
     except ET.ParseError:
         parsed_xml = False

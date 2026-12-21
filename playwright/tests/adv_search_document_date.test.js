@@ -5,6 +5,10 @@ test.describe('Filing Index', () => {
         await codexPage.navigateToFilingIndex();
         await codexPage.search.companyNameAndNumberInput.enterText('TUSCANY PIZZA LTD');
 
+        // Expand Advanced search section
+        await codexPage.search.advancedSearch.detailsToggle.scrollToElement();
+        await codexPage.search.advancedSearch.detailsToggle.select();
+
         // Set the minimum document date
         await codexPage.search.advancedSearch.minDocumentDateYear.scrollToElement();
         await codexPage.search.advancedSearch.minDocumentDateYear.enterText('2023');

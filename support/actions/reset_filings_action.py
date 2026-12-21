@@ -29,7 +29,13 @@ class ResetFilingsAction(BaseAction):
             params.append(options["status"])
             notes.append(f"Status is {options['status']}.")
 
-        query = "UPDATE filings SET status = 'pending' WHERE status != 'pending' AND " + " AND ".join(conditions) + ";"
+        query = (
+            "UPDATE filings SET status = 'pending', "
+            "entity_dormant = NULL, accounting_standards_applied = NULL, "
+            "accounts_status_audited_or_unaudited = NULL, accounts_type = NULL, "
+            "legal_form_entity = NULL, metadata_indexed_at = NULL "
+            "WHERE status != 'pending' AND " + " AND ".join(conditions) + ";"
+        )
         cursor.execute(query, tuple(params))
         rows_affected = cursor.rowcount
         message = f"Reset {rows_affected} filing(s) with the following filter(s): " + " ".join(notes)

@@ -111,10 +111,22 @@ public class FilingMetadataTest {
 	}
 
 	@Test
+	void testSearchFilingsRequestLinkOmitsDisabledFacetLists() {
+		SearchFilingsRequest req = new SearchFilingsRequest();
+		req.setSearchText("Acme");
+		req.setEntityDormantFilter(false);
+		req.setEntityDormant(List.of("true", "false", "unknown"));
+		req.setAccountingStandardsAppliedFilter(false);
+		req.setAccountingStandardsApplied(List.of("FRS102"));
+
+		assertFalse(req.getLink(2).contains("entityDormant="));
+		assertFalse(req.getLink(2).contains("accountingStandardsApplied="));
+		assertEquals("/export?searchText=Acme", req.getExportLink());
+	}
+
+	@Test
 	void testBuildOptionsUsesStandardMembersPlusOtherAndUnknown() {
-		List<SearchFieldOption> options = SearchFieldKey.LEGAL_FORM_ENTITY.buildOptions(
-				List.of("PrivateLimitedCompanyLtd", "PJSC", "<div class=\"stl_01\">raw html</div>")
-		);
+		List<SearchFieldOption> options = SearchFieldKey.LEGAL_FORM_ENTITY.buildOptions();
 		List<String> values = options.stream().map(SearchFieldOption::value).toList();
 
 		assertTrue(values.contains("PrivateLimitedCompanyLtd"));
@@ -122,7 +134,6 @@ public class FilingMetadataTest {
 		assertTrue(values.contains(SearchFilingsRequest.OTHER_VALUE));
 		assertTrue(values.contains(SearchFilingsRequest.UNKNOWN_VALUE));
 		assertFalse(values.contains("PJSC"));
-		assertFalse(values.contains("<div class=\"stl_01\">raw html</div>"));
 	}
 
 	@Test

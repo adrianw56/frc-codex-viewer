@@ -38,8 +38,11 @@
   "index": {
     "configuration": {
       "coho": {
+        "dailyArchives": "Archifau Dyddiol Companies House wedi'u Galluogi",
         "docApiUrl": "URL API Dogfen Companies House",
+        "historicArchives": "Archifau Hanesyddol Companies House wedi'u Galluogi",
         "infoApiUrl": "URL API Gwybodaeth Companies House",
+        "monthlyArchives": "Archifau Misol Companies House wedi'u Galluogi",
         "rateLimiter": "Cyfyngwr Trethi Companies House",
         "restApiKey": "Allwedd REST API Companies House wedi'i Ffurfweddu",
         "streamApiKey": "Allwedd API Ffrwd Companies House wedi'i Ffurfweddu",
@@ -52,18 +55,18 @@
       "header": "Cyfluniad"
     },
     "indexedFields": {
-      "blank": "Blank",
-      "coverage": "Coverage",
-      "field": "Field",
-      "header": "Indexed Fields Coverage",
-      "populated": "Populated",
-      "totalFilings": "Total non-deleted filings:"
+      "blank": "Gwag",
+      "coverage": "Cwmpas",
+      "field": "Maes",
+      "header": "Cwmpas Meysydd wedi'u Mynegeio",
+      "populated": "Wedi'i lenwi",
+      "totalFilings": "Cyfanswm y ffeiliau heb eu dileu:"
     },
     "logout": "Allgofnodi",
     "searchSettings": {
-      "description": "Toggle which fields appear inside the Advanced search block on the frontend. If all fields are disabled, the Advanced search block is hidden.",
-      "header": "Frontend Search Fields",
-      "save": "Save Search Settings"
+      "description": "Dewiswch pa feysydd sy'n ymddangos yn y bloc Chwilio uwch ar y blaen. Os yw pob maes wedi'i analluogi, mae'r bloc Chwilio uwch yn cael ei guddio.",
+      "header": "Meysydd Chwilio ar y Blaen",
+      "save": "Cadw Gosodiadau Chwilio"
     },
     "tests": {
       "coho": {
@@ -79,15 +82,21 @@
     },
     "tools": {
       "header": "Offer Gweinyddol",
+      "queueCompany": {
+        "button": "Rhoi Cwmni yn y Ciw",
+        "description": "Mae'n rhoi rhif cwmni yn y ciw fel bod mynegeiydd Companies House yn nôl ei hanes ffeilio cyfrifon llawn.",
+        "header": "Rhoi Rhif Cwmni yn y Ciw",
+        "placeholder": "Rhif cwmni (e.e. 00324341)"
+      },
       "reset": {
         "button": "Ailosod",
         "header": "Ailosod Ffeilio",
         "placeholder": "Identificación de Archivo"
       },
       "resetAll": {
-        "button": "Reimport All",
-        "description": "Resets all non-deleted filings to pending so the processor re-extracts all indexed fields.",
-        "header": "Reimport All Filings"
+        "button": "Ail-fewnforio'r Cyfan",
+        "description": "Yn ailosod pob ffeilio heb ei dileu i ar yr aros fel bod y prosesydd yn ail-echdynnu pob maes wedi'i fynegeio.",
+        "header": "Ail-fewnforio Pob Ffeilio"
       }
     }
   },

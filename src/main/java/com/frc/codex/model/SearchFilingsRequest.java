@@ -98,16 +98,11 @@ public class SearchFilingsRequest {
 				buildQuery("maxFilingDateYear", getMaxFilingDateYear()) +
 				buildQuery("registryCode", getRegistryCode()) +
 				buildQuery("admin", getAdmin()) +
-				buildBooleanFilterQuery("entityDormantFilter", isEntityDormantFilter()) +
-				buildListQuery("entityDormant", getEntityDormant()) +
-				buildBooleanFilterQuery("accountingStandardsAppliedFilter", isAccountingStandardsAppliedFilter()) +
-				buildListQuery("accountingStandardsApplied", getAccountingStandardsApplied()) +
-				buildBooleanFilterQuery("accountsStatusAuditedOrUnauditedFilter", isAccountsStatusAuditedOrUnauditedFilter()) +
-				buildListQuery("accountsStatusAuditedOrUnaudited", getAccountsStatusAuditedOrUnaudited()) +
-				buildBooleanFilterQuery("accountsTypeFilter", isAccountsTypeFilter()) +
-				buildListQuery("accountsType", getAccountsType()) +
-				buildBooleanFilterQuery("legalFormEntityFilter", isLegalFormEntityFilter()) +
-				buildListQuery("legalFormEntity", getLegalFormEntity());
+				buildFacetQuery("entityDormantFilter", "entityDormant", isEntityDormantFilter(), getEntityDormant()) +
+				buildFacetQuery("accountingStandardsAppliedFilter", "accountingStandardsApplied", isAccountingStandardsAppliedFilter(), getAccountingStandardsApplied()) +
+				buildFacetQuery("accountsStatusAuditedOrUnauditedFilter", "accountsStatusAuditedOrUnaudited", isAccountsStatusAuditedOrUnauditedFilter(), getAccountsStatusAuditedOrUnaudited()) +
+				buildFacetQuery("accountsTypeFilter", "accountsType", isAccountsTypeFilter(), getAccountsType()) +
+				buildFacetQuery("legalFormEntityFilter", "legalFormEntity", isLegalFormEntityFilter(), getLegalFormEntity());
 	}
 
 	public long getOffset() {
@@ -121,11 +116,11 @@ public class SearchFilingsRequest {
 		return "";
 	}
 
-	private String buildBooleanFilterQuery(String paramName, boolean enabled) {
-		if (enabled) {
-			return paramName + "=true&";
+	private String buildFacetQuery(String filterParamName, String valueParamName, boolean enabled, List<String> values) {
+		if (!enabled) {
+			return "";
 		}
-		return "";
+		return filterParamName + "=true&" + buildListQuery(valueParamName, values);
 	}
 
 	private String buildListQuery(String paramName, List<String> values) {

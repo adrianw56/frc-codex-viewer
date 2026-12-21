@@ -1,7 +1,10 @@
+import json
 import logging
 import os
 import re
+import shutil
 import time
+from pathlib import Path
 
 import requests
 
@@ -17,10 +20,20 @@ logger = logging.getLogger(__name__)
 
 def _extract_filename(filing_url: str, response: requests.Response) -> str:
     content_disposition = response.headers.get("Content-Disposition", "")
-    match = re.search(r'filename="(.+)"', content_disposition)
+    match = re.search(r'filename="?([^";]+)"?', content_disposition)
     if match:
-        return match.group(1)
+        return match.group(1).strip()
     return os.path.basename(filing_url.split("?", 1)[0]) or ""
+
+
+def _seed_http_cache(cache_dir: Path) -> None:
+    seed_dir = Path(os.getenv("LAMBDA_TASK_ROOT", ".")) / "_http_cache_seed"
+    if not seed_dir.is_dir():
+        return
+    if cache_dir.is_dir() and any(cache_dir.iterdir()):
+        return
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(seed_dir, cache_dir, dirs_exist_ok=True)
 
 
 def _run_metadata_only(event):
@@ -69,10 +82,12 @@ def _run_metadata_only(event):
 
 
 def lambda_handler(event, context):
-    if event.get("metadata_only"):
-        return _run_metadata_only(event)
+    body = json.loads(event["body"]) if "body" in event and isinstance(event["body"], str) else event
+    if body.get("metadata_only"):
+        return _run_metadata_only(body)
 
     processor_options = ProcessorOptions()
+    _seed_http_cache(processor_options.http_cache_directory)
     processor = Processor(
         download_manager=MainDownloadManager(processor_options),
         upload_manager=MainUploadManager(processor_options),

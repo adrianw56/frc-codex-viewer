@@ -147,7 +147,7 @@
                     </div>
                 </div>
             </div>
-            <details th:if="${anyAdvancedSearchEnabled}" class="govuk-details">
+            <details th:if="${anyAdvancedSearchEnabled}" class="govuk-details" th:open="${advancedSearchOpen}">
                 <summary class="govuk-details__summary">
                     <span class="govuk-details__summary-text" data-i18n="index:advancedSearch.header">
                         Advanced search
@@ -249,8 +249,8 @@
                         </div>
                     </fieldset>
 
-                    <div class="govuk-grid-row">
-                        <div th:if="${searchFieldSettings['entityDormant']}" class="govuk-grid-column-one-half govuk-!-margin-bottom-4">
+                    <div class="advanced-search-grid">
+                        <div th:if="${searchFieldSettings['entityDormant']}" class="advanced-search-grid__item">
                             <fieldset class="govuk-fieldset">
                                 <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
                                     <span data-i18n="index:advancedSearch.entityDormant">Entity Dormant</span>
@@ -277,7 +277,7 @@
                             </fieldset>
                         </div>
 
-                        <div th:if="${searchFieldSettings['accountingStandardsApplied']}" class="govuk-grid-column-one-half govuk-!-margin-bottom-4">
+                        <div th:if="${searchFieldSettings['accountingStandardsApplied']}" class="advanced-search-grid__item">
                             <fieldset class="govuk-fieldset">
                                 <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
                                     <span data-i18n="index:advancedSearch.accountingStandardsApplied">Accounting Standards Applied</span>
@@ -304,7 +304,7 @@
                             </fieldset>
                         </div>
 
-                        <div th:if="${searchFieldSettings['accountsStatusAuditedOrUnaudited']}" class="govuk-grid-column-one-half govuk-!-margin-bottom-4">
+                        <div th:if="${searchFieldSettings['accountsStatusAuditedOrUnaudited']}" class="advanced-search-grid__item">
                             <fieldset class="govuk-fieldset">
                                 <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
                                     <span data-i18n="index:advancedSearch.accountsStatusAuditedOrUnaudited">Accounts Status (Audited or Unaudited)</span>
@@ -331,7 +331,7 @@
                             </fieldset>
                         </div>
 
-                        <div th:if="${searchFieldSettings['accountsType']}" class="govuk-grid-column-one-half govuk-!-margin-bottom-4">
+                        <div th:if="${searchFieldSettings['accountsType']}" class="advanced-search-grid__item">
                             <fieldset class="govuk-fieldset">
                                 <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
                                     <span data-i18n="index:advancedSearch.accountsType">Accounts Type</span>
@@ -358,7 +358,7 @@
                             </fieldset>
                         </div>
 
-                        <div th:if="${searchFieldSettings['legalFormEntity']}" class="govuk-grid-column-one-half govuk-!-margin-bottom-4">
+                        <div th:if="${searchFieldSettings['legalFormEntity']}" class="advanced-search-grid__item">
                             <fieldset class="govuk-fieldset">
                                 <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
                                     <span data-i18n="index:advancedSearch.legalFormEntity">Legal Form Entity</span>
@@ -532,7 +532,7 @@
                                     xBRL-CSV
                                 </a>
                                 <img class="icon" src="/icons/info.svg" alt="Download icon" height="16" width="16">
-                                <span class="index-tooltip index-tooltip-left">
+                                <span class="index-tooltip">
                                     <span data-i18n="index:results.downloads.csv.description">XBRL facts as CSV files in a zip report package.</span><br/>
                                     <a target="_blank" href="https://www.xbrl.org/guidance/xbrl-glossary/#xbrl-csv-report" data-i18n="index:results.downloads.learnMore">Learn more.</a>
                                 </span>
@@ -543,7 +543,7 @@
                                     xBRL-JSON
                                 </a>
                                 <img class="icon" src="/icons/info.svg" alt="Download icon" height="16" width="16">
-                                <span class="index-tooltip index-tooltip-left">
+                                <span class="index-tooltip">
                                     <span data-i18n="index:results.downloads.json.description">XBRL facts as JSON files in a zip report package.</span><br/>
                                     <a target="_blank" href="https://www.xbrl.org/guidance/xbrl-glossary/#xbrl-json-report" data-i18n="index:results.downloads.learnMore">Learn more.</a>
                                 </span>
@@ -555,7 +555,7 @@
                                 Filing
                             </a>
                             <img class="icon" src="/icons/info.svg" alt="Download icon" height="16" width="16">
-                            <span class="index-tooltip index-tooltip-left">
+                            <span class="index-tooltip">
                                 <span data-i18n="index:results.downloads.ixbrl.description">The original inline XBRL filing.</span><br/>
                                 <a target="_blank" href="https://www.xbrl.org/guidance/xbrl-glossary/#ixbrl-report" data-i18n="index:results.downloads.learnMore">Learn more.</a>
                             </span>

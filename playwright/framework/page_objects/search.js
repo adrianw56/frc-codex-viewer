@@ -75,6 +75,8 @@ export class AdvancedSearch {
 
     constructor(codexPage) {
         this.#codexPage = codexPage;
+        this.detailsToggle = new Button(this.#codexPage,
+            '//details[.//span[@data-i18n="index:advancedSearch.header"]]/summary', 'Advanced search toggle');
         this.minDocumentDateYear = new TextInput(this.#codexPage,
             '//*[@id="min-document-date-year"]', 'Min Document Date Year');
         this.minDocumentDateMonth = new TextInput(this.#codexPage,

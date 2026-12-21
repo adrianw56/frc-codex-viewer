@@ -58,6 +58,57 @@ class TestMetadataExtractor(unittest.TestCase):
         result = extract_metadata_from_bytes(html, "bad.html")
         self.assertIsNone(result["legal_form_entity"])
 
+    def test_ignores_html_in_valid_xhtml_legal_form(self):
+        xhtml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <html xmlns="http://www.w3.org/1999/xhtml"
+              xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+              xmlns:uk-bus="http://xbrl.frc.org.uk/cd/2023-01-01/business">
+          <body>
+            <ix:nonNumeric name="uk-bus:LegalFormEntity">prefix <div>some html</div></ix:nonNumeric>
+          </body>
+        </html>"""
+        result = extract_metadata_from_bytes(xhtml, "valid.xhtml")
+        self.assertIsNone(result["legal_form_entity"])
+
+    def test_extracts_nested_span_in_entity_dormant(self):
+        xhtml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <html xmlns="http://www.w3.org/1999/xhtml"
+              xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+              xmlns:uk-bus="http://xbrl.frc.org.uk/cd/2023-01-01/business">
+          <body>
+            <ix:nonNumeric name="uk-bus:EntityDormantTruefalse"><span>false</span></ix:nonNumeric>
+            <ix:nonNumeric name="uk-bus:AccountingStandardsApplied">FRS102</ix:nonNumeric>
+          </body>
+        </html>"""
+        result = extract_metadata_from_bytes(xhtml, "nested.xhtml")
+        self.assertEqual(result["entity_dormant"], False)
+        self.assertEqual(result["accounting_standards_applied"], "FRS102")
+
+    def test_extracts_entity_dormant_from_ixt_format(self):
+        xhtml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <html xmlns="http://www.w3.org/1999/xhtml"
+              xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+              xmlns:ixt="http://www.xbrl.org/inlineXBRL/transformation/2020-02-12"
+              xmlns:uk-bus="http://xbrl.frc.org.uk/cd/2023-01-01/business">
+          <body>
+            <ix:nonNumeric name="uk-bus:EntityDormantTruefalse" format="ixt:fixed-false">Active company</ix:nonNumeric>
+          </body>
+        </html>"""
+        result = extract_metadata_from_bytes(xhtml, "fmt.xhtml")
+        self.assertEqual(result["entity_dormant"], False)
+
+        xhtml_true = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <html xmlns="http://www.w3.org/1999/xhtml"
+              xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+              xmlns:ixt2="http://www.xbrl.org/inlineXBRL/transformation/2011-07-31"
+              xmlns:uk-bus="http://xbrl.frc.org.uk/cd/2023-01-01/business">
+          <body>
+            <ix:nonNumeric name="uk-bus:EntityDormantTruefalse" format="ixt2:booleantrue">Dormant</ix:nonNumeric>
+          </body>
+        </html>"""
+        result_true = extract_metadata_from_bytes(xhtml_true, "fmt_true.xhtml")
+        self.assertEqual(result_true["entity_dormant"], True)
+
     def test_missing_fields_return_none(self):
         result = extract_metadata_from_bytes(b"<html><body>Empty</body></html>", "empty.xhtml")
         self.assertTrue(all(v is None for v in result.values()))

@@ -1,0 +1,60 @@
+# dev/compose-local.yml.example
+#
+# This file is a template for machine-local Docker Compose overrides.
+# It is committed to the repository so all contributors can reference it,
+# but the active file (dev/compose-local.yml) is gitignored and should
+# never be committed.
+#
+# To use: copy this file to dev/compose-local.yml and adjust as needed.
+#   cp dev/compose-local.yml.example dev/compose-local.yml
+#
+# Docker Compose automatically merges dev/compose-local.yml on top of
+# dev/compose.yml when env-compose.sh detects that it exists.
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # Persist the PostgreSQL database between container restarts.
+  #
+  # By default, compose.yml declares no volume for the postgres service, so
+  # the database (all filings, companies, stream events, archive records) is
+  # wiped every time the container stops or is recreated.
+  #
+  # This volume mounts the Postgres data directory into ./tmp/postgres on the
+  # host, keeping it across restarts.
+  #
+  # IMPORTANT: If you persist Postgres you should also persist LocalStack
+  # (see below). The two stores must stay in sync:
+  #   - Postgres holds filing metadata and marks filings as 'completed'.
+  #   - LocalStack S3 holds the rendered viewer HTML and OIM files that
+  #     those completed filings point to via stub_viewer_url / oim_directory.
+  #
+  # If Postgres survives a restart but LocalStack does not, every previously
+  # 'completed' filing will return a 404 when a user tries to view it,
+  # because the S3 objects it references no longer exist.
+  # ---------------------------------------------------------------------------
+  postgres:
+    volumes:
+      - ./tmp/postgres:/var/lib/postgresql/data
+
+  # ---------------------------------------------------------------------------
+  # Persist the LocalStack S3 and SQS state between container restarts.
+  #
+  # LocalStack stores all emulated AWS resource state (S3 bucket contents,
+  # SQS queues) under /var/lib/localstack inside the container. Without a
+  # host volume this is lost on every restart.
+  #
+  # The S3 buckets that must survive restarts are:
+  #   frc-codex-results          — rendered iXBRL viewer HTML and OIM files
+  #   frc-codex-http-cache       — Arelle taxonomy HTTP cache (speeds up
+  #                                re-processing by avoiding repeat downloads)
+  #   frc-codex-taxonomy-packages — uploaded taxonomy zip files
+  #   frc-codex-indexer-uploads  — CSV filing index uploads
+  #
+  # This volume mounts LocalStack's data directory into ./tmp/localstack on
+  # the host, keeping S3 objects across restarts and preventing the DB/S3
+  # mismatch described in the postgres comment above.
+  # ---------------------------------------------------------------------------
+  localstack:
+    volumes:
+      - ./tmp/localstack:/var/lib/localstack

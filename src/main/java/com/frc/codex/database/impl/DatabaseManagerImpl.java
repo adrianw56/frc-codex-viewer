@@ -78,7 +78,8 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			return;
 		}
 		try (Connection connection = getInitializedConnection(false)) {
-			String sql = "UPDATE filings SET " +
+			boolean success = filingResultRequest.isSuccess();
+			StringBuilder sqlBuilder = new StringBuilder("UPDATE filings SET " +
 					"error = ?, " +
 					"logs = ?, " +
 					"status = ?, " +
@@ -87,13 +88,15 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 					"stub_viewer_url = ?, " +
 					"company_name = COALESCE(company_name, ?), " +
 					"company_number = COALESCE(company_number, ?), " +
-					"document_date = COALESCE(document_date, ?), " +
-					"entity_dormant = ?, " +
-					"accounting_standards_applied = ?, " +
-					"accounts_status_audited_or_unaudited = ?, " +
-					"accounts_type = ?, " +
-					"legal_form_entity = ?, " +
-					"download_time = ?, " +
+					"document_date = COALESCE(document_date, ?), ");
+			if (success) {
+				sqlBuilder.append("entity_dormant = ?, " +
+						"accounting_standards_applied = ?, " +
+						"accounts_status_audited_or_unaudited = ?, " +
+						"accounts_type = ?, " +
+						"legal_form_entity = ?, ");
+			}
+			sqlBuilder.append("download_time = ?, " +
 					"upload_time = ?, " +
 					"worker_time = ?, " +
 					"generation_arelle_version = ?," +
@@ -101,10 +104,12 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 					"generation_service_version = ?," +
 					"total_processing_time = ?, " +
 					"total_uploaded_bytes = ?, " +
-					"result_timestamp = CURRENT_TIMESTAMP, " +
-					"metadata_indexed_at = CURRENT_TIMESTAMP " +
-					"WHERE filing_id = ?";
-			PreparedStatement statement = connection.prepareStatement(sql);
+					"result_timestamp = CURRENT_TIMESTAMP");
+			if (success) {
+				sqlBuilder.append(", metadata_indexed_at = CURRENT_TIMESTAMP");
+			}
+			sqlBuilder.append(" WHERE filing_id = ?");
+			PreparedStatement statement = connection.prepareStatement(sqlBuilder.toString());
 			int i = 0;
 			statement.setString(++i, filingResultRequest.getError());
 			statement.setString(++i, filingResultRequest.getLogs());
@@ -119,15 +124,17 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			statement.setString(++i, filingResultRequest.getCompanyName());
 			statement.setString(++i, filingResultRequest.getCompanyNumber());
 			statement.setTimestamp(++i, getTimestamp(filingResultRequest.getDocumentDate()), TIMEZONE_UTC);
-			if (filingResultRequest.getEntityDormant() == null) {
-				statement.setNull(++i, java.sql.Types.BOOLEAN);
-			} else {
-				statement.setBoolean(++i, filingResultRequest.getEntityDormant());
+			if (success) {
+				if (filingResultRequest.getEntityDormant() == null) {
+					statement.setNull(++i, java.sql.Types.BOOLEAN);
+				} else {
+					statement.setBoolean(++i, filingResultRequest.getEntityDormant());
+				}
+				setNullableString(statement, ++i, filingResultRequest.getAccountingStandardsApplied());
+				setNullableString(statement, ++i, filingResultRequest.getAccountsStatusAuditedOrUnaudited());
+				setNullableString(statement, ++i, filingResultRequest.getAccountsType());
+				setNullableString(statement, ++i, filingResultRequest.getLegalFormEntity());
 			}
-			setNullableString(statement, ++i, filingResultRequest.getAccountingStandardsApplied());
-			setNullableString(statement, ++i, filingResultRequest.getAccountsStatusAuditedOrUnaudited());
-			setNullableString(statement, ++i, filingResultRequest.getAccountsType());
-			setNullableString(statement, ++i, filingResultRequest.getLegalFormEntity());
 			statement.setDouble(++i, filingResultRequest.getDownloadTime());
 			statement.setDouble(++i, filingResultRequest.getUploadTime());
 			statement.setDouble(++i, filingResultRequest.getWorkerTime());
@@ -787,6 +794,14 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	}
 
 	private void applyMetadataOnlyResult(FilingResultRequest filingResultRequest) {
+		if (!filingResultRequest.isSuccess()) {
+			LOG.warn(
+					"Metadata-only indexing failed for filing {}: {}",
+					filingResultRequest.getFilingId(),
+					filingResultRequest.getError()
+			);
+			return;
+		}
 		try (Connection connection = getInitializedConnection(false)) {
 			String sql = "UPDATE filings SET " +
 					"entity_dormant = COALESCE(?, entity_dormant), " +
@@ -815,18 +830,20 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		}
 	}
 
-	public List<Filing> getFilingsNeedingMetadata(RegistryCode registryCode) {
+	public List<Filing> getFilingsNeedingMetadata(RegistryCode registryCode, int limit) {
 		try (Connection connection = getInitializedConnection(true)) {
 			String sql = "SELECT * FROM filings " +
 					"WHERE registry_code = ? " +
 					"AND status != ? " +
 					"AND status != ? " +
 					"AND metadata_indexed_at IS NULL " +
-					"ORDER BY filing_date DESC";
+					"ORDER BY filing_date DESC " +
+					"LIMIT ?";
 			PreparedStatement statement = connection.prepareStatement(sql);
 			statement.setString(1, registryCode.getCode());
 			statement.setString(2, FilingStatus.DELETED.toString());
 			statement.setString(3, FilingStatus.COMPLETED.toString());
+			statement.setInt(4, Math.max(1, limit));
 			ResultSet resultSet = statement.executeQuery();
 			return getFilings(resultSet);
 		} catch (SQLException e) {
@@ -838,7 +855,10 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		try (Connection connection = getInitializedConnection(false)) {
 			String sql = "UPDATE filings SET " +
 					"status = 'pending', error = NULL, logs = NULL, " +
-					"stub_viewer_url = NULL, oim_directory = NULL, metadata_indexed_at = NULL " +
+					"stub_viewer_url = NULL, oim_directory = NULL, " +
+					"entity_dormant = NULL, accounting_standards_applied = NULL, " +
+					"accounts_status_audited_or_unaudited = NULL, accounts_type = NULL, " +
+					"legal_form_entity = NULL, metadata_indexed_at = NULL " +
 					"WHERE filing_id = ?";
 			PreparedStatement statement = connection.prepareStatement(sql);
 			statement.setObject(1, filingId);
@@ -856,13 +876,38 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		try (Connection connection = getInitializedConnection(false)) {
 			String sql = "UPDATE filings SET " +
 					"status = 'pending', error = NULL, logs = NULL, " +
-					"stub_viewer_url = NULL, oim_directory = NULL, metadata_indexed_at = NULL " +
+					"stub_viewer_url = NULL, oim_directory = NULL, " +
+					"entity_dormant = NULL, accounting_standards_applied = NULL, " +
+					"accounts_status_audited_or_unaudited = NULL, accounts_type = NULL, " +
+					"legal_form_entity = NULL, metadata_indexed_at = NULL " +
 					"WHERE status != ?";
 			PreparedStatement statement = connection.prepareStatement(sql);
 			statement.setString(1, FilingStatus.DELETED.toString());
 			int affectedRows = statement.executeUpdate();
 			connection.commit();
 			return affectedRows;
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public boolean queueCompany(String companyNumber) {
+		try (Connection connection = getInitializedConnection(false)) {
+			String sql = "INSERT INTO companies (company_number, completed_date) " +
+					"VALUES (?, NULL) " +
+					"ON CONFLICT (company_number) DO UPDATE SET completed_date = NULL " +
+					"RETURNING (xmax = 0) AS inserted";
+			boolean inserted = false;
+			try (PreparedStatement statement = connection.prepareStatement(sql)) {
+				statement.setString(1, companyNumber);
+				try (ResultSet resultSet = statement.executeQuery()) {
+					if (resultSet.next()) {
+						inserted = resultSet.getBoolean("inserted");
+					}
+				}
+			}
+			connection.commit();
+			return inserted;
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
 		}
@@ -899,54 +944,30 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		}
 	}
 
-	public Map<String, List<String>> getDistinctIndexedFieldValues() {
-		Map<String, List<String>> valuesMap = new LinkedHashMap<>();
+	public Map<String, Boolean> getSearchFieldSettings() {
 		try (Connection connection = getInitializedConnection(true)) {
-			for (SearchFieldKey field : SearchFieldKey.values()) {
-				if (!field.isTextFacet()) {
-					continue;
-				}
-				String column = field.getColumnName();
-				String sql = "SELECT DISTINCT " + column + " FROM filings " +
-						"WHERE status != ? AND " + column + " IS NOT NULL AND " + column + " <> '' " +
-						"ORDER BY " + column + " ASC";
-				List<String> values = new ArrayList<>();
-				try (PreparedStatement statement = connection.prepareStatement(sql)) {
-					statement.setString(1, FilingStatus.DELETED.toString());
-					try (ResultSet resultSet = statement.executeQuery()) {
-						while (resultSet.next()) {
-							values.add(resultSet.getString(1));
-						}
-					}
-				}
-				valuesMap.put(field.getKey(), values);
-			}
-			return valuesMap;
+			return getSearchFieldSettings(connection);
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
 		}
 	}
 
-	public Map<String, Boolean> getSearchFieldSettings() {
+	private Map<String, Boolean> getSearchFieldSettings(Connection connection) throws SQLException {
 		Map<String, Boolean> settings = new LinkedHashMap<>();
 		for (SearchFieldKey field : SearchFieldKey.values()) {
 			settings.put(field.getKey(), Boolean.TRUE);
 		}
-		try (Connection connection = getInitializedConnection(true)) {
-			String sql = "SELECT field_key, enabled FROM search_field_settings";
-			try (PreparedStatement statement = connection.prepareStatement(sql);
-					ResultSet resultSet = statement.executeQuery()) {
-				while (resultSet.next()) {
-					String key = resultSet.getString("field_key");
-					if (settings.containsKey(key)) {
-						settings.put(key, resultSet.getBoolean("enabled"));
-					}
+		String sql = "SELECT field_key, enabled FROM search_field_settings";
+		try (PreparedStatement statement = connection.prepareStatement(sql);
+				ResultSet resultSet = statement.executeQuery()) {
+			while (resultSet.next()) {
+				String key = resultSet.getString("field_key");
+				if (settings.containsKey(key)) {
+					settings.put(key, resultSet.getBoolean("enabled"));
 				}
 			}
-			return settings;
-		} catch (SQLException e) {
-			throw new RuntimeException(e);
 		}
+		return settings;
 	}
 
 	public void updateSearchFieldSettings(Map<String, Boolean> settings) {
@@ -1046,7 +1067,7 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			conditions.add("company_number = ?");
 			parameters.add(companyNumber);
 		}
-		Map<String, Boolean> enabledSettings = getSearchFieldSettings();
+		Map<String, Boolean> enabledSettings = getSearchFieldSettings(connection);
 		if (Boolean.TRUE.equals(enabledSettings.get(SearchFieldKey.DOCUMENT_DATE.getKey()))) {
 			if (searchFilingsRequest.getMinDocumentDate() != null) {
 				conditions.add("document_date >= ?");

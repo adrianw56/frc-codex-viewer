@@ -138,14 +138,18 @@ public class CompaniesHouseClientImpl implements CompaniesHouseClient {
 		int index = 0;
 		int itemsPerPage = 100;
 		int totalItems = Integer.MAX_VALUE;
-		while (index + itemsPerPage < totalItems) {
+		while (index < totalItems) {
 			String json = getCompanyFilingHistory(companyNumber, itemsPerPage, index);
 			JsonNode node = OBJECT_MAPPER.readTree(json);
 			JsonNode items = node.get("items");
-			if (items == null) {
+			if (items == null || items.isEmpty()) {
 				break;
 			}
-			totalItems = node.get("total_count").asInt();
+			JsonNode totalCountNode = node.get("total_count");
+			if (totalCountNode == null) {
+				break;
+			}
+			totalItems = totalCountNode.asInt();
 			for (JsonNode item : items) {
 				String category = item.get("category").asText();
 				if (excludeCategory(category)) {

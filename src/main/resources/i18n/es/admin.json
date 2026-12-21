@@ -38,8 +38,11 @@
   "index": {
     "configuration": {
       "coho": {
+        "dailyArchives": "Archivos diarios de Companies House habilitados",
         "docApiUrl": "URL de la API de documentos de Companies House",
+        "historicArchives": "Archivos históricos de Companies House habilitados",
         "infoApiUrl": "URL de la API de información de Companies House",
+        "monthlyArchives": "Archivos mensuales de Companies House habilitados",
         "rateLimiter": "Limitador de tarifas de Companies House",
         "restApiKey": "Clave API REST de Companies House configurada",
         "streamApiKey": "Clave API de transmisión de Companies House configurada",
@@ -52,18 +55,18 @@
       "header": "Configuración"
     },
     "indexedFields": {
-      "blank": "Blank",
-      "coverage": "Coverage",
-      "field": "Field",
-      "header": "Indexed Fields Coverage",
-      "populated": "Populated",
-      "totalFilings": "Total non-deleted filings:"
+      "blank": "En blanco",
+      "coverage": "Cobertura",
+      "field": "Campo",
+      "header": "Cobertura de Campos Indexados",
+      "populated": "Completado",
+      "totalFilings": "Total de archivos no eliminados:"
     },
     "logout": "Finalizar la sesión",
     "searchSettings": {
-      "description": "Toggle which fields appear inside the Advanced search block on the frontend. If all fields are disabled, the Advanced search block is hidden.",
-      "header": "Frontend Search Fields",
-      "save": "Save Search Settings"
+      "description": "Seleccione qué campos aparecen dentro del bloque de Búsqueda avanzada en la interfaz. Si todos los campos están deshabilitados, el bloque de Búsqueda avanzada se oculta.",
+      "header": "Campos de Búsqueda en la Interfaz",
+      "save": "Guardar Configuración de Búsqueda"
     },
     "tests": {
       "coho": {
@@ -79,15 +82,21 @@
     },
     "tools": {
       "header": "Herramientas de Administración",
+      "queueCompany": {
+        "button": "Poner Empresa en Cola",
+        "description": "Pone un número de empresa en cola para que el indexador de Companies House obtenga su historial completo de cuentas.",
+        "header": "Poner Número de Empresa en Cola",
+        "placeholder": "Número de empresa (p. ej. 00324341)"
+      },
       "reset": {
         "button": "Reiniciar",
         "header": "Restablecer Archivo",
         "placeholder": "Identificación de Archivo"
       },
       "resetAll": {
-        "button": "Reimport All",
-        "description": "Resets all non-deleted filings to pending so the processor re-extracts all indexed fields.",
-        "header": "Reimport All Filings"
+        "button": "Reimportar Todo",
+        "description": "Restablece todos los archivos no eliminados a pendiente para que el procesador vuelva a extraer todos los campos indexados.",
+        "header": "Reimportar Todos los Archivos"
       }
     }
   },

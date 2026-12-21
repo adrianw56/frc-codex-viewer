@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 
@@ -44,6 +45,35 @@ import jakarta.servlet.http.HttpServletRequest;
 public class HomeController {
 	private static final Logger LOG = LoggerFactory.getLogger(HomeController.class);
 	private static final int EXPORT_BATCH_SIZE = 500;
+	private static final int EXPORT_MAX_ROWS = 50_000;
+	private static final Set<String> SEARCH_PARAM_NAMES = Set.of(
+			"searchText",
+			"pageNumber",
+			"minDocumentDateDay",
+			"minDocumentDateMonth",
+			"minDocumentDateYear",
+			"maxDocumentDateDay",
+			"maxDocumentDateMonth",
+			"maxDocumentDateYear",
+			"minFilingDateDay",
+			"minFilingDateMonth",
+			"minFilingDateYear",
+			"maxFilingDateDay",
+			"maxFilingDateMonth",
+			"maxFilingDateYear",
+			"registryCode",
+			"admin",
+			"entityDormant",
+			"entityDormantFilter",
+			"accountingStandardsApplied",
+			"accountingStandardsAppliedFilter",
+			"accountsStatusAuditedOrUnaudited",
+			"accountsStatusAuditedOrUnauditedFilter",
+			"accountsType",
+			"accountsTypeFilter",
+			"legalFormEntity",
+			"legalFormEntityFilter"
+	);
 	private static final DateTimeFormatter EXPORT_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 	private static final String[] EXPORT_HEADERS = {
 			"Company Name",
@@ -137,13 +167,16 @@ public class HomeController {
 	) throws Exception {
 		ModelAndView model = new ModelAndView("index");
 		Map<String, Boolean> searchFieldSettings = databaseManager.getSearchFieldSettings();
-		Map<String, List<String>> distinctFieldValues = databaseManager.getDistinctIndexedFieldValues();
 		boolean anyAdvancedSearchEnabled = searchFieldSettings.values().stream().anyMatch(Boolean.TRUE::equals);
 
 		boolean documentDateEnabled = Boolean.TRUE.equals(searchFieldSettings.get(SearchFieldKey.DOCUMENT_DATE.getKey()));
+		String minDocumentDateError = null;
+		String maxDocumentDateError = null;
 		if (documentDateEnabled) {
-			model.addObject("minDocumentDateError", getDateValidation(searchFilingsRequest::getMinDocumentDate));
-			model.addObject("maxDocumentDateError", getDateValidation(searchFilingsRequest::getMaxDocumentDate));
+			minDocumentDateError = getDateValidation(searchFilingsRequest::getMinDocumentDate);
+			maxDocumentDateError = getDateValidation(searchFilingsRequest::getMaxDocumentDate);
+			model.addObject("minDocumentDateError", minDocumentDateError);
+			model.addObject("maxDocumentDateError", maxDocumentDateError);
 		}
 		model.addObject("minFilingDateError", getDateValidation(searchFilingsRequest::getMinFilingDate));
 		model.addObject("maxFilingDateError", getDateValidation(searchFilingsRequest::getMaxFilingDate));
@@ -153,7 +186,7 @@ public class HomeController {
 			if (field == SearchFieldKey.DOCUMENT_DATE) {
 				continue;
 			}
-			fieldOptions.put(field.getKey(), field.buildOptions(distinctFieldValues.getOrDefault(field.getKey(), List.of())));
+			fieldOptions.put(field.getKey(), field.buildOptions());
 		}
 
 		List<String> allDormantOptions = optionValues(fieldOptions, SearchFieldKey.ENTITY_DORMANT);
@@ -179,7 +212,9 @@ public class HomeController {
 
 		boolean advancedSearchOpen = anyAdvancedSearchEnabled && (
 				(documentDateEnabled && (
-						searchFilingsRequest.getMinDocumentDateYear() != null
+						minDocumentDateError != null
+								|| maxDocumentDateError != null
+								|| searchFilingsRequest.getMinDocumentDateYear() != null
 								|| searchFilingsRequest.getMinDocumentDateMonth() != null
 								|| searchFilingsRequest.getMinDocumentDateDay() != null
 								|| searchFilingsRequest.getMaxDocumentDateYear() != null
@@ -202,13 +237,18 @@ public class HomeController {
 		List<Filing> filings;
 		long filingsCount = 0;
 		String message = null;
-		if (request.getParameterMap().isEmpty()) {
+		if (!hasSearchParameters(request.getParameterMap())) {
 			LOG.info("[ANALYTICS] HOME_PAGE");
 			filings = null;
 		} else {
 			LOG.info("[ANALYTICS] SEARCH");
 			try {
 				filingsCount = databaseManager.getFilingsCount(searchFilingsRequest);
+				long calculatedLastPage = filingsCount == 0 ? 1 : (filingsCount + this.searchPageSize - 1) / this.searchPageSize;
+				int maxAllowedPage = this.searchMaximumPages > 0
+						? (int) Math.min(this.searchMaximumPages, calculatedLastPage)
+						: (int) Math.min(Integer.MAX_VALUE, calculatedLastPage);
+				searchFilingsRequest.setPageNumber(Math.min(clampedPageNumber, Math.max(1, maxAllowedPage)));
 				filings = databaseManager.searchFilings(searchFilingsRequest);
 			} catch (DateTimeException e) {
 				filingsCount = 0;
@@ -239,9 +279,17 @@ public class HomeController {
 		model.addObject("searchFieldSettings", searchFieldSettings);
 		model.addObject("anyAdvancedSearchEnabled", anyAdvancedSearchEnabled);
 		model.addObject("advancedSearchOpen", advancedSearchOpen);
-		model.addObject("distinctFieldValues", distinctFieldValues);
 		model.addObject("fieldOptions", fieldOptions);
 		return model;
+	}
+
+	private boolean hasSearchParameters(Map<String, String[]> parameterMap) {
+		for (String key : parameterMap.keySet()) {
+			if (SEARCH_PARAM_NAMES.contains(key)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private List<String> optionValues(Map<String, List<SearchFieldOption>> fieldOptions, SearchFieldKey key) {
@@ -298,13 +346,17 @@ public class HomeController {
 			try (CSVWriter writer = new CSVWriter(new OutputStreamWriter(outputStream, StandardCharsets.UTF_8))) {
 				writer.writeNext(EXPORT_HEADERS, false);
 				int pageNumber = 1;
-				while (true) {
+				int exportedRows = 0;
+				while (exportedRows < EXPORT_MAX_ROWS) {
 					searchFilingsRequest.setPageNumber(pageNumber);
 					List<Filing> batch = databaseManager.searchFilings(searchFilingsRequest);
 					if (batch.isEmpty()) {
 						break;
 					}
 					for (Filing filing : batch) {
+						if (exportedRows >= EXPORT_MAX_ROWS) {
+							break;
+						}
 						String viewerPath = filing.getViewerLink();
 						String viewerUrl = baseUrl + (viewerPath.startsWith("/") ? viewerPath : "/" + viewerPath);
 						writer.writeNext(new String[] {
@@ -320,6 +372,7 @@ public class HomeController {
 								sanitizeCsvField(filing.displayLegalFormEntity()),
 								sanitizeCsvField(viewerUrl)
 						}, false);
+						exportedRows++;
 					}
 					if (batch.size() < EXPORT_BATCH_SIZE) {
 						break;
@@ -352,7 +405,14 @@ public class HomeController {
 		if (value == null) {
 			return "";
 		}
-		return value.replace('\r', ' ').replace('\n', ' ');
+		String sanitized = value.replace('\r', ' ').replace('\n', ' ');
+		if (!sanitized.isEmpty()) {
+			char first = sanitized.charAt(0);
+			if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t') {
+				return "'" + sanitized;
+			}
+		}
+		return sanitized;
 	}
 
 	@GetMapping("/help")

@@ -36,7 +36,7 @@ public interface DatabaseManager {
 	UUID getFilingId(String registryCode, String externalFilingId);
 	List<Filing> getFilingsByStatus(FilingStatus status);
 	List<Filing> getFilingsByStatus(FilingStatus status, RegistryCode registryCode);
-	List<Filing> getFilingsNeedingMetadata(RegistryCode registryCode);
+	List<Filing> getFilingsNeedingMetadata(RegistryCode registryCode, int limit);
 	long getFilingsCount(SearchFilingsRequest searchFilingsRequest);
 	Instant getLastStreamEventReceivedDate();
 	LocalDateTime getLatestFcaFilingDate(LocalDateTime defaultDate);
@@ -48,8 +48,8 @@ public interface DatabaseManager {
 	StreamEventsStats getStreamEventsStats();
 	void resetFiling(UUID filingId);
 	int resetAllFilings();
+	boolean queueCompany(String companyNumber);
 	List<IndexedFieldStats> getIndexedFieldStats();
-	Map<String, List<String>> getDistinctIndexedFieldValues();
 	Map<String, Boolean> getSearchFieldSettings();
 	void updateSearchFieldSettings(Map<String, Boolean> settings);
 	List<Filing> searchFilings(SearchFilingsRequest searchFilingsRequest);

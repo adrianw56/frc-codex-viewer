@@ -38,8 +38,11 @@
   "index": {
     "configuration": {
       "coho": {
+        "dailyArchives": "Companies House Daily Archives Enabled",
         "docApiUrl": "Companies House Document API URL",
+        "historicArchives": "Companies House Historic Archives Enabled",
         "infoApiUrl": "Companies House Information API URL",
+        "monthlyArchives": "Companies House Monthly Archives Enabled",
         "rateLimiter": "Companies House Rate Limiter",
         "restApiKey": "Companies House REST API Key Configured",
         "streamApiKey": "Companies House Stream API Key Configured",
@@ -79,6 +82,12 @@
     },
     "tools": {
       "header": "Admin Tools",
+      "queueCompany": {
+        "button": "Queue Company",
+        "description": "Queues a company number so the Companies House indexer fetches its full accounts filing history.",
+        "header": "Queue Company Number",
+        "placeholder": "Company number (e.g. 00324341)"
+      },
       "reset": {
         "button": "Reset",
         "header": "Reset Filing",

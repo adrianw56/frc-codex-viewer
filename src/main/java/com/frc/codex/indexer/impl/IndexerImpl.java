@@ -384,61 +384,131 @@ public class IndexerImpl implements Indexer {
 		if (concurrency < 1) {
 			return;
 		}
+		int batchSize = Math.max(concurrency * 4, 20);
 		Queue<Filing> fcaQueue = new LinkedList<>();
-		boolean fcaLoaded = false;
+		boolean fcaExhausted = false;
+		Set<UUID> inFlight = new HashSet<>();
+		Set<UUID> failedThisRun = new HashSet<>();
 		@SuppressWarnings("unchecked")
 		CompletableFuture<InvokeResponse>[] futures = new CompletableFuture[concurrency];
+		UUID[] slotFilingIds = new UUID[concurrency];
 		while (true) {
-			boolean submitted = false;
 			for (int i = 0; i < futures.length; i++) {
 				CompletableFuture<InvokeResponse> future = futures[i];
-				if (future == null) {
-					// Always prioritize newly discovered CH filings ahead of FCA filings.
-					List<Filing> pendingCh = databaseManager.getFilingsNeedingMetadata(RegistryCode.COMPANIES_HOUSE);
-					Filing filing = pendingCh.isEmpty() ? null : pendingCh.get(0);
-					if (filing == null) {
-						if (!fcaLoaded) {
-							fcaQueue.addAll(databaseManager.getFilingsNeedingMetadata(RegistryCode.FCA));
-							fcaLoaded = true;
-						}
-						filing = fcaQueue.poll();
-					}
-					if (filing == null) {
-						continue;
-					}
-					// Invoke the Lambda function in lightweight metadata-only mode.
-					LOG.info("Started metadata-only indexing of {} filing via Lambda: {}", filing.getRegistryCode(), filing.getFilingId());
-					future = lambdaManager.invokeAsync(new FilingPayload(
-							filing.getFilingId(),
-							filing.getDownloadUrl(),
-							filing.getFormat(),
-							filing.getRegistryCode(),
-							true
-					));
-					futures[i] = future;
-					submitted = true;
-				} else if (future.isDone()) {
+				if (future != null && future.isDone()) {
+					UUID filingId = slotFilingIds[i];
 					futures[i] = null;
+					slotFilingIds[i] = null;
+					inFlight.remove(filingId);
 					InvokeResponse response;
 					try {
 						response = future.get();
 					} catch (ExecutionException e) {
-						LOG.error("Metadata-only indexing via Lambda encountered an exception.", e);
+						LOG.error("Metadata-only indexing via Lambda encountered an exception for filing {}.", filingId, e);
+						failedThisRun.add(filingId);
 						continue;
 					}
 					FilingResultRequest result = lambdaManager.parseResult(response);
 					if (result == null) {
+						failedThisRun.add(filingId);
+						continue;
+					}
+					if (!result.isSuccess()) {
+						LOG.warn("Metadata-only indexing failed for filing {}: {}", filingId, result.getError());
+						failedThisRun.add(filingId);
+						continue;
+					}
+					if (!filingId.equals(result.getFilingId())) {
+						LOG.warn("Metadata-only result filingId {} did not match requested filingId {}.", result.getFilingId(), filingId);
+						failedThisRun.add(filingId);
 						continue;
 					}
 					LOG.info("Completed metadata-only indexing of filing via Lambda: {}", result.getFilingId());
 					databaseManager.applyFilingResult(result);
 				}
 			}
-			if (!submitted && Arrays.stream(futures).allMatch(Objects::isNull)) {
+			for (int i = 0; i < futures.length; i++) {
+				if (futures[i] != null) {
+					continue;
+				}
+				Filing filing = nextFilingNeedingMetadata(
+						RegistryCode.COMPANIES_HOUSE,
+						batchSize,
+						inFlight,
+						failedThisRun
+				);
+				if (filing == null) {
+					filing = pollNextFcaFiling(fcaQueue, inFlight, failedThisRun);
+					if (filing == null && !fcaExhausted) {
+						int fetchLimit = batchSize + inFlight.size() + failedThisRun.size();
+						List<Filing> fetchedFca = databaseManager.getFilingsNeedingMetadata(
+								RegistryCode.FCA,
+								fetchLimit
+						);
+						for (Filing candidate : fetchedFca) {
+							UUID id = candidate.getFilingId();
+							if (!inFlight.contains(id) && !failedThisRun.contains(id)) {
+								fcaQueue.add(candidate);
+							}
+						}
+						if (fetchedFca.size() < fetchLimit) {
+							fcaExhausted = true;
+						}
+						filing = fcaQueue.poll();
+					}
+				}
+				if (filing == null) {
+					continue;
+				}
+				// Invoke the Lambda function in lightweight metadata-only mode.
+				LOG.info("Started metadata-only indexing of {} filing via Lambda: {}", filing.getRegistryCode(), filing.getFilingId());
+				futures[i] = lambdaManager.invokeAsync(new FilingPayload(
+						filing.getFilingId(),
+						filing.getDownloadUrl(),
+						filing.getFormat(),
+						filing.getRegistryCode(),
+						true
+				));
+				slotFilingIds[i] = filing.getFilingId();
+				inFlight.add(filing.getFilingId());
+			}
+			if (Arrays.stream(futures).allMatch(Objects::isNull)) {
 				break;
 			}
 			Thread.sleep(200);
 		}
+	}
+
+	private Filing nextFilingNeedingMetadata(
+			RegistryCode registryCode,
+			int batchSize,
+			Set<UUID> inFlight,
+			Set<UUID> failedThisRun
+	) {
+		int fetchLimit = batchSize + inFlight.size() + failedThisRun.size();
+		List<Filing> pending = databaseManager.getFilingsNeedingMetadata(registryCode, fetchLimit);
+		for (Filing candidate : pending) {
+			UUID id = candidate.getFilingId();
+			if (!inFlight.contains(id) && !failedThisRun.contains(id)) {
+				return candidate;
+			}
+		}
+		return null;
+	}
+
+	private Filing pollNextFcaFiling(
+			Queue<Filing> fcaQueue,
+			Set<UUID> inFlight,
+			Set<UUID> failedThisRun
+	) {
+		while (!fcaQueue.isEmpty()) {
+			Filing candidate = fcaQueue.poll();
+			UUID id = candidate.getFilingId();
+			if (!inFlight.contains(id) && !failedThisRun.contains(id)) {
+				return candidate;
+			}
+		}
+		return null;
 	}
 
 	/*

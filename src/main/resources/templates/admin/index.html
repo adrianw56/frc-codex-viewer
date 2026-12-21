@@ -6,7 +6,7 @@
 <div class="admin-container">
     <h1><a href="/" data-i18n="admin:home">Admin</a></h1>
     <a href="/admin/logout" data-i18n="admin:index.logout">Log Out</a>
-    <p th:if="${adminMessage != null}" style="padding: 0.75rem 1rem; border-left: 4px solid #00703c; background: #f3f2f1; font-weight: bold;" th:text="${adminMessage}"></p>
+    <p th:if="${adminMessage != null}" class="admin-message" th:text="${adminMessage}"></p>
     <div class="admin-container">
         <h2 data-i18n="admin:index.indexedFields.header">Indexed Fields Coverage</h2>
         <p><span data-i18n="admin:index.indexedFields.totalFilings">Total non-deleted filings:</span> <strong th:text="${totalIndexedFilings}">0</strong></p>
@@ -90,6 +90,18 @@
                 <td th:text="${chStreamApiKey}">N/A</td>
             </tr>
             <tr>
+                <th data-i18n="admin:index.configuration.coho.dailyArchives">Companies House Daily Archives Enabled</th>
+                <td th:text="${chEnableDailyArchives}">N/A</td>
+            </tr>
+            <tr>
+                <th data-i18n="admin:index.configuration.coho.monthlyArchives">Companies House Monthly Archives Enabled</th>
+                <td th:text="${chEnableMonthlyArchives}">N/A</td>
+            </tr>
+            <tr>
+                <th data-i18n="admin:index.configuration.coho.historicArchives">Companies House Historic Archives Enabled</th>
+                <td th:text="${chEnableArchiveArchives}">N/A</td>
+            </tr>
+            <tr>
                 <th data-i18n="admin:index.configuration.fca.dataApiUrl">FCA Data API Base URL</th>
                 <td th:text="${fcaDataApiBaseUrl}">N/A</td>
             </tr>
@@ -103,6 +115,12 @@
 <div class="admin-container">
     <h2 data-i18n="admin:index.tools.header">Admin Tools</h2>
     <div style="display:flex; justify-content: space-between; flex-wrap: wrap;">
+        <form class="admin-container" method="post" action="/admin/company/queue">
+            <h4 data-i18n="admin:index.tools.queueCompany.header">Queue Company Number</h4>
+            <p data-i18n="admin:index.tools.queueCompany.description">Queues a company number so the Companies House indexer fetches its full accounts filing history.</p>
+            <input type="text" name="companyNumber" placeholder="Company number (e.g. 00324341)" required data-i18n="admin:index.tools.queueCompany.placeholder">
+            <button type="submit" data-i18n="admin:index.tools.queueCompany.button">Queue Company</button>
+        </form>
         <form class="admin-container" method="post" action="/admin/filing/reset">
             <h4 data-i18n="admin:index.tools.reset.header">Reset Filing</h4>
             <input type="text" name="filingId" placeholder="Filing ID" data-i18n="admin:index.tools.reset.placeholder">

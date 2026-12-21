@@ -107,7 +107,7 @@ public enum SearchFieldKey {
 	 * Returns all standard taxonomy options followed by "Other" (matching any
 	 * non-standard non-blank value) and "Unknown" (matching blank/NULL values).
 	 */
-	public List<SearchFieldOption> buildOptions(List<String> databaseValues) {
+	public List<SearchFieldOption> buildOptions() {
 		List<SearchFieldOption> options = new ArrayList<>(standardOptions);
 		if (this == ENTITY_DORMANT) {
 			options.add(new SearchFieldOption(SearchFilingsRequest.DORMANT_UNKNOWN, "Unknown"));

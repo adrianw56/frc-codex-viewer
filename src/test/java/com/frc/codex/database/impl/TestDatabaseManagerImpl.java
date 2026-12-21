@@ -107,7 +107,7 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 		return List.of();
 	}
 
-	public List<Filing> getFilingsNeedingMetadata(RegistryCode registryCode) {
+	public List<Filing> getFilingsNeedingMetadata(RegistryCode registryCode, int limit) {
 		return List.of();
 	}
 
@@ -135,12 +135,12 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 		return 0;
 	}
 
-	public List<IndexedFieldStats> getIndexedFieldStats() {
-		return List.of();
+	public boolean queueCompany(String companyNumber) {
+		return true;
 	}
 
-	public Map<String, List<String>> getDistinctIndexedFieldValues() {
-		return Map.of();
+	public List<IndexedFieldStats> getIndexedFieldStats() {
+		return List.of();
 	}
 
 	public Map<String, Boolean> getSearchFieldSettings() {

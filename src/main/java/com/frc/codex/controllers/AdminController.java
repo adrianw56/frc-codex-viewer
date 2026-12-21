@@ -24,7 +24,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
-import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.thymeleaf.util.StringUtils;
 
 import tools.jackson.core.JacksonException;
@@ -100,9 +99,19 @@ public class AdminController extends BaseController {
 	}
 
 	@GetMapping("/admin")
-	public Object indexPage(HttpServletRequest request, Model model) {
+	public Object indexPage(
+			HttpServletRequest request,
+			Model model,
+			@RequestParam(value = "status", required = false) String status,
+			@RequestParam(value = "company", required = false) String company,
+			@RequestParam(value = "count", required = false) Integer count
+	) {
 		if (!authenticateAdmin(request)) {
 			return new ResponseEntity<>("Unauthorized", HttpStatus.UNAUTHORIZED);
+		}
+		String adminMessage = resolveAdminMessage(status, company, count);
+		if (adminMessage != null) {
+			model.addAttribute("adminMessage", adminMessage);
 		}
 		model.addAttribute("chDocumentUrl", properties.companiesHouseDocumentApiBaseUrl());
 		model.addAttribute("chInformationUrl", properties.companiesHouseInformationApiBaseUrl());
@@ -110,6 +119,9 @@ public class AdminController extends BaseController {
 		model.addAttribute("chRestApiKey", !StringUtils.isEmpty(properties.companiesHouseRestApiKey()));
 		model.addAttribute("chStreamApiKey", !StringUtils.isEmpty(properties.companiesHouseStreamApiKey()));
 		model.addAttribute("chStreamUrl", properties.companiesHouseStreamApiBaseUrl());
+		model.addAttribute("chEnableDailyArchives", properties.enableIndexingDailyArchives());
+		model.addAttribute("chEnableMonthlyArchives", properties.enableIndexingMonthlyArchives());
+		model.addAttribute("chEnableArchiveArchives", properties.enableIndexingArchiveArchives());
 		model.addAttribute("fcaDataApiBaseUrl", properties.fcaDataApiBaseUrl());
 		model.addAttribute("fcaSearchApiUrl", properties.fcaSearchApiUrl());
 		List<IndexedFieldStats> indexedFieldStats = databaseManager.getIndexedFieldStats();
@@ -121,11 +133,30 @@ public class AdminController extends BaseController {
 		return "admin/index";
 	}
 
+	private String resolveAdminMessage(String status, String company, Integer count) {
+		if (status == null) {
+			return null;
+		}
+		return switch (status) {
+			case "settings-updated" -> "Search field settings updated.";
+			case "company-queued" -> company != null && company.matches("[A-Z0-9]{1,8}")
+					? "Queued company " + company + " for filing history indexing."
+					: null;
+			case "company-requeued" -> company != null && company.matches("[A-Z0-9]{1,8}")
+					? "Re-queued company " + company + " for filing history indexing."
+					: null;
+			case "invalid-company" -> "Invalid company number. Enter 1 to 8 letters or digits (e.g. 00324341).";
+			case "reset-all" -> count != null && count >= 0
+					? String.format("Queued %,d filing(s) for reimport.", count)
+					: null;
+			default -> null;
+		};
+	}
+
 	@PostMapping("/admin/search-settings")
 	public Object updateSearchSettings(
 			HttpServletRequest request,
-			@RequestParam(value = "enabledFields", required = false) List<String> enabledFields,
-			RedirectAttributes redirectAttributes
+			@RequestParam(value = "enabledFields", required = false) List<String> enabledFields
 	) {
 		if (!authenticateAdmin(request)) {
 			return new ResponseEntity<>("Unauthorized", HttpStatus.UNAUTHORIZED);
@@ -136,18 +167,36 @@ public class AdminController extends BaseController {
 			settings.put(field.getKey(), enabledSet.contains(field.getKey()));
 		}
 		databaseManager.updateSearchFieldSettings(settings);
-		redirectAttributes.addFlashAttribute("adminMessage", "Search field settings updated.");
-		return "redirect:/admin";
+		return "redirect:/admin?status=settings-updated";
+	}
+
+	@PostMapping("/admin/company/queue")
+	public Object queueCompany(
+			HttpServletRequest request,
+			@RequestParam("companyNumber") String companyNumber
+	) {
+		if (!authenticateAdmin(request)) {
+			return new ResponseEntity<>("Unauthorized", HttpStatus.UNAUTHORIZED);
+		}
+		String normalized = companyNumber == null ? "" : companyNumber.trim().toUpperCase();
+		if (normalized.matches("\\d{1,7}")) {
+			normalized = String.format("%08d", Integer.parseInt(normalized));
+		}
+		if (!normalized.matches("[A-Z0-9]{1,8}")) {
+			return "redirect:/admin?status=invalid-company";
+		}
+		boolean inserted = databaseManager.queueCompany(normalized);
+		String status = inserted ? "company-queued" : "company-requeued";
+		return "redirect:/admin?status=" + status + "&company=" + normalized;
 	}
 
 	@PostMapping("/admin/filing/reset-all")
-	public Object resetAllFilings(HttpServletRequest request, RedirectAttributes redirectAttributes) {
+	public Object resetAllFilings(HttpServletRequest request) {
 		if (!authenticateAdmin(request)) {
 			return new ResponseEntity<>("Unauthorized", HttpStatus.UNAUTHORIZED);
 		}
 		int count = databaseManager.resetAllFilings();
-		redirectAttributes.addFlashAttribute("adminMessage", String.format("Queued %,d filing(s) for reimport.", count));
-		return "redirect:/admin";
+		return "redirect:/admin?status=reset-all&count=" + count;
 	}
 
 	@PostMapping("/admin/filing/reset")
