@@ -124,4 +124,35 @@ public class FilingMetadataTest {
 		assertFalse(values.contains("PJSC"));
 		assertFalse(values.contains("<div class=\"stl_01\">raw html</div>"));
 	}
+
+	@Test
+	void testFilingResultRequestParsesMetadataOnlyPayload() {
+		String json = """
+				{
+					"Success": true,
+					"MetadataOnly": true,
+					"FilingId": "11111111-1111-1111-1111-111111111111",
+					"EntityDormantTruefalse": false,
+					"AccountingStandardsApplied": "FRS102",
+					"AccountsStatusAuditedOrUnaudited": "Audited",
+					"AccountsType": "FullAccounts",
+					"LegalFormEntity": "PrivateLimitedCompanyLtd",
+					"Error": "",
+					"Logs": "",
+					"DownloadTime": 0.1,
+					"WorkerTime": 0.002,
+					"TotalProcessingTime": 0.102
+				}
+				""";
+		JsonNode node = objectMapper.readTree(json);
+		FilingResultRequest request = FilingResultRequest.builder().json(node).build();
+
+		assertTrue(request.isMetadataOnly());
+		assertTrue(request.isSuccess());
+		assertEquals(Boolean.FALSE, request.getEntityDormant());
+		assertEquals("FRS102", request.getAccountingStandardsApplied());
+		assertEquals("Audited", request.getAccountsStatusAuditedOrUnaudited());
+		assertEquals("FullAccounts", request.getAccountsType());
+		assertEquals("PrivateLimitedCompanyLtd", request.getLegalFormEntity());
+	}
 }

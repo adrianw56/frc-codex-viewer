@@ -73,6 +73,10 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	}
 
 	public void applyFilingResult(FilingResultRequest filingResultRequest) {
+		if (filingResultRequest.isMetadataOnly()) {
+			applyMetadataOnlyResult(filingResultRequest);
+			return;
+		}
 		try (Connection connection = getInitializedConnection(false)) {
 			String sql = "UPDATE filings SET " +
 					"error = ?, " +
@@ -97,7 +101,8 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 					"generation_service_version = ?," +
 					"total_processing_time = ?, " +
 					"total_uploaded_bytes = ?, " +
-					"result_timestamp = CURRENT_TIMESTAMP " +
+					"result_timestamp = CURRENT_TIMESTAMP, " +
+					"metadata_indexed_at = CURRENT_TIMESTAMP " +
 					"WHERE filing_id = ?";
 			PreparedStatement statement = connection.prepareStatement(sql);
 			int i = 0;
@@ -781,11 +786,59 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		return resultSet.wasNull() ? null : value;
 	}
 
+	private void applyMetadataOnlyResult(FilingResultRequest filingResultRequest) {
+		try (Connection connection = getInitializedConnection(false)) {
+			String sql = "UPDATE filings SET " +
+					"entity_dormant = COALESCE(?, entity_dormant), " +
+					"accounting_standards_applied = COALESCE(?, accounting_standards_applied), " +
+					"accounts_status_audited_or_unaudited = COALESCE(?, accounts_status_audited_or_unaudited), " +
+					"accounts_type = COALESCE(?, accounts_type), " +
+					"legal_form_entity = COALESCE(?, legal_form_entity), " +
+					"metadata_indexed_at = CURRENT_TIMESTAMP " +
+					"WHERE filing_id = ?";
+			PreparedStatement statement = connection.prepareStatement(sql);
+			int i = 0;
+			if (filingResultRequest.getEntityDormant() == null) {
+				statement.setNull(++i, java.sql.Types.BOOLEAN);
+			} else {
+				statement.setBoolean(++i, filingResultRequest.getEntityDormant());
+			}
+			setNullableString(statement, ++i, filingResultRequest.getAccountingStandardsApplied());
+			setNullableString(statement, ++i, filingResultRequest.getAccountsStatusAuditedOrUnaudited());
+			setNullableString(statement, ++i, filingResultRequest.getAccountsType());
+			setNullableString(statement, ++i, filingResultRequest.getLegalFormEntity());
+			statement.setObject(++i, filingResultRequest.getFilingId());
+			statement.executeUpdate();
+			connection.commit();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	public List<Filing> getFilingsNeedingMetadata(RegistryCode registryCode) {
+		try (Connection connection = getInitializedConnection(true)) {
+			String sql = "SELECT * FROM filings " +
+					"WHERE registry_code = ? " +
+					"AND status != ? " +
+					"AND status != ? " +
+					"AND metadata_indexed_at IS NULL " +
+					"ORDER BY filing_date DESC";
+			PreparedStatement statement = connection.prepareStatement(sql);
+			statement.setString(1, registryCode.getCode());
+			statement.setString(2, FilingStatus.DELETED.toString());
+			statement.setString(3, FilingStatus.COMPLETED.toString());
+			ResultSet resultSet = statement.executeQuery();
+			return getFilings(resultSet);
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
 	public void resetFiling(UUID filingId) {
 		try (Connection connection = getInitializedConnection(false)) {
 			String sql = "UPDATE filings SET " +
 					"status = 'pending', error = NULL, logs = NULL, " +
-					"stub_viewer_url = NULL, oim_directory = NULL " +
+					"stub_viewer_url = NULL, oim_directory = NULL, metadata_indexed_at = NULL " +
 					"WHERE filing_id = ?";
 			PreparedStatement statement = connection.prepareStatement(sql);
 			statement.setObject(1, filingId);
@@ -803,7 +856,7 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		try (Connection connection = getInitializedConnection(false)) {
 			String sql = "UPDATE filings SET " +
 					"status = 'pending', error = NULL, logs = NULL, " +
-					"stub_viewer_url = NULL, oim_directory = NULL " +
+					"stub_viewer_url = NULL, oim_directory = NULL, metadata_indexed_at = NULL " +
 					"WHERE status != ?";
 			PreparedStatement statement = connection.prepareStatement(sql);
 			statement.setString(1, FilingStatus.DELETED.toString());

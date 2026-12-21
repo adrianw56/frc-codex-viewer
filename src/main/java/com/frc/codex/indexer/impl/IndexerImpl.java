@@ -384,9 +384,9 @@ public class IndexerImpl implements Indexer {
 		if (concurrency < 1) {
 			return;
 		}
-		List<Filing> pendingCh = databaseManager.getFilingsByStatus(FilingStatus.PENDING, RegistryCode.COMPANIES_HOUSE);
-		List<Filing> pendingFca = databaseManager.getFilingsByStatus(FilingStatus.PENDING, RegistryCode.FCA);
-		LOG.info("Starting preprocessing of pending filings via Lambda (CH: {}, FCA: {}).", pendingCh.size(), pendingFca.size());
+		List<Filing> pendingCh = databaseManager.getFilingsNeedingMetadata(RegistryCode.COMPANIES_HOUSE);
+		List<Filing> pendingFca = databaseManager.getFilingsNeedingMetadata(RegistryCode.FCA);
+		LOG.info("Starting metadata-only indexing via Lambda (CH: {}, FCA: {}).", pendingCh.size(), pendingFca.size());
 		Queue<Filing> filings = new LinkedList<>(pendingCh);
 		filings.addAll(pendingFca);
 		@SuppressWarnings("unchecked")
@@ -397,15 +397,16 @@ public class IndexerImpl implements Indexer {
 				if (future == null) {
 					Filing filing = filings.poll();
 					if (filing == null) {
-						continue; // Nothing new to add, allow other futures to complete.
+						continue;
 					}
-					// Invoke the Lambda function and assign to the future slot.
-					LOG.info("Started preprocessing of {} filing via Lambda: {}", filing.getRegistryCode(), filing.getFilingId());
+					// Invoke the Lambda function in lightweight metadata-only mode.
+					LOG.info("Started metadata-only indexing of {} filing via Lambda: {}", filing.getRegistryCode(), filing.getFilingId());
 					future = lambdaManager.invokeAsync(new FilingPayload(
 							filing.getFilingId(),
 							filing.getDownloadUrl(),
 							filing.getFormat(),
-							filing.getRegistryCode()
+							filing.getRegistryCode(),
+							true
 					));
 					futures[i] = future;
 				} else if (future.isDone()) {
@@ -414,18 +415,18 @@ public class IndexerImpl implements Indexer {
 					try {
 						response = future.get();
 					} catch (ExecutionException e) {
-						LOG.error("Preprocessing via Lambda encountered an exception.", e);
+						LOG.error("Metadata-only indexing via Lambda encountered an exception.", e);
 						continue;
 					}
 					FilingResultRequest result = lambdaManager.parseResult(response);
 					if (result == null) {
 						continue;
 					}
-					LOG.info("Completed preprocessing of filing via Lambda: {}", result.getFilingId());
+					LOG.info("Completed metadata-only indexing of filing via Lambda: {}", result.getFilingId());
 					databaseManager.applyFilingResult(result);
 				}
 			}
-			Thread.sleep(1000);
+			Thread.sleep(200);
 		}
 	}
 

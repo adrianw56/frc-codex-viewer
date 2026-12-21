@@ -25,6 +25,7 @@ public class FilingResultRequest {
 	private final String filename;
 	private final String oimDirectory;
 	private final String stubViewerUrl;
+	private final boolean metadataOnly;
 	private final boolean success;
 	private final Double totalProcessingTime;
 	private final Long totalUploadedBytes;
@@ -48,6 +49,7 @@ public class FilingResultRequest {
 		this.filename = builder.filename;
 		this.oimDirectory = builder.oimDirectory;
 		this.stubViewerUrl = builder.stubViewerUrl;
+		this.metadataOnly = builder.metadataOnly;
 		this.success = builder.success;
 		this.totalProcessingTime = builder.totalProcessingTime;
 		this.totalUploadedBytes = builder.totalUploadedBytes;
@@ -144,6 +146,10 @@ public class FilingResultRequest {
 		return generationVersioning;
 	}
 
+	public boolean isMetadataOnly() {
+		return metadataOnly;
+	}
+
 	public boolean isSuccess() {
 		return success;
 	}
@@ -164,6 +170,7 @@ public class FilingResultRequest {
 		private String filename;
 		private String oimDirectory;
 		private String stubViewerUrl;
+		private boolean metadataOnly;
 		private boolean success;
 		private Double totalProcessingTime;
 		private Long totalUploadedBytes;
@@ -269,15 +276,19 @@ public class FilingResultRequest {
 		}
 
 		public Builder json(JsonNode jsonNode) {
+			boolean metadataOnly = jsonNode.has("MetadataOnly") && jsonNode.get("MetadataOnly").asBoolean(false);
 			boolean success = Objects.equals(jsonNode.get("Success").asText(), "true");
 			String error = null;
 			String filename = null;
 			String oimDirectory = null;
 			String viewerEntrypoint = null;
 			GenerationVersioning generationVersioning = null;
+			String companyName = null;
+			String companyNumber = null;
+			String documentDate = null;
 			if (!success) {
 				error = jsonNode.get("Error").asText();
-			} else {
+			} else if (!metadataOnly) {
 				filename = jsonNode.get("Filename").asText();
 				oimDirectory = jsonNode.get("OimDirectory").asText(null);
 				viewerEntrypoint = jsonNode.get("ViewerEntrypoint").asText();
@@ -287,12 +298,13 @@ public class FilingResultRequest {
 						.serviceVersion(jsonNode.get("ServiceVersion").asText(null))
 						.build();
 			}
-			String companyName = jsonNode.get("CompanyName").asText();
-			companyName = companyName == null ? null : companyName.toUpperCase();
-			String companyNumber = jsonNode.get("CompanyNumber").asText();
-			String documentDate = null;
-			if (jsonNode.has("DocumentDate")) {
-				documentDate = jsonNode.get("DocumentDate").asText();
+			if (!metadataOnly) {
+				companyName = jsonNode.get("CompanyName").asText();
+				companyName = companyName == null ? null : companyName.toUpperCase();
+				companyNumber = jsonNode.get("CompanyNumber").asText();
+				if (jsonNode.has("DocumentDate")) {
+					documentDate = jsonNode.get("DocumentDate").asText();
+				}
 			}
 			UUID filingId = UUID.fromString(Objects.requireNonNull(jsonNode.get("FilingId").asText()));
 			String logs = jsonNode.get("Logs").asText();
@@ -318,6 +330,7 @@ public class FilingResultRequest {
 					.oimDirectory(oimDirectory)
 					.stubViewerUrl(viewerEntrypoint)
 					.generationVersioning(generationVersioning)
+					.metadataOnly(metadataOnly)
 					.success(success);
 		}
 
@@ -343,6 +356,11 @@ public class FilingResultRequest {
 
 		public Builder generationVersioning(GenerationVersioning generationVersioning) {
 			this.generationVersioning = generationVersioning;
+			return this;
+		}
+
+		public Builder metadataOnly(boolean metadataOnly) {
+			this.metadataOnly = metadataOnly;
 			return this;
 		}
 

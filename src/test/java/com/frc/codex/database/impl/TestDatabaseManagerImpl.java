@@ -107,6 +107,10 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 		return List.of();
 	}
 
+	public List<Filing> getFilingsNeedingMetadata(RegistryCode registryCode) {
+		return List.of();
+	}
+
 	public long getFilingsCount(SearchFilingsRequest searchFilingsRequest) {
 		return stubbedSearchFilings.size();
 	}

@@ -1,15 +1,77 @@
 import logging
+import os
+import re
+import time
+
+import requests
 
 from processor.main.main_download_manager import MainDownloadManager
 from processor.main.main_upload_manager import MainUploadManager
 from processor.main.main_worker_factory import MainWorkerFactory
+from processor.main.metadata_extractor import extract_metadata_from_bytes
 from processor.processor import Processor
 from processor.processor_options import ProcessorOptions
 
 logger = logging.getLogger(__name__)
 
 
+def _extract_filename(filing_url: str, response: requests.Response) -> str:
+    content_disposition = response.headers.get("Content-Disposition", "")
+    match = re.search(r'filename="(.+)"', content_disposition)
+    if match:
+        return match.group(1)
+    return os.path.basename(filing_url.split("?", 1)[0]) or ""
+
+
+def _run_metadata_only(event):
+    start_time = time.perf_counter()
+    filing_id = event["filing_id"]
+    filing_url = event["filing_url"]
+    result = {
+        "FilingId": filing_id,
+        "MetadataOnly": True,
+        "Success": False,
+        "Error": "",
+        "Logs": "",
+        "DownloadTime": 0.0,
+        "WorkerTime": 0.0,
+        "TotalProcessingTime": 0.0,
+    }
+    try:
+        dl_start = time.perf_counter()
+        response = requests.get(filing_url, timeout=60)
+        response.raise_for_status()
+        download_time = time.perf_counter() - dl_start
+        filename = _extract_filename(filing_url, response)
+
+        work_start = time.perf_counter()
+        metadata = extract_metadata_from_bytes(response.content, filename)
+        worker_time = time.perf_counter() - work_start
+
+        result["Success"] = True
+        result["DownloadTime"] = download_time
+        result["WorkerTime"] = worker_time
+        if metadata["entity_dormant"] is not None:
+            result["EntityDormantTruefalse"] = metadata["entity_dormant"]
+        if metadata["accounting_standards_applied"] is not None:
+            result["AccountingStandardsApplied"] = metadata["accounting_standards_applied"]
+        if metadata["accounts_status_audited_or_unaudited"] is not None:
+            result["AccountsStatusAuditedOrUnaudited"] = metadata["accounts_status_audited_or_unaudited"]
+        if metadata["accounts_type"] is not None:
+            result["AccountsType"] = metadata["accounts_type"]
+        if metadata["legal_form_entity"] is not None:
+            result["LegalFormEntity"] = metadata["legal_form_entity"]
+    except Exception as exc:
+        logger.exception("Metadata-only extraction failed for filing %s", filing_id)
+        result["Error"] = str(exc)
+    result["TotalProcessingTime"] = time.perf_counter() - start_time
+    return result
+
+
 def lambda_handler(event, context):
+    if event.get("metadata_only"):
+        return _run_metadata_only(event)
+
     processor_options = ProcessorOptions()
     processor = Processor(
         download_manager=MainDownloadManager(processor_options),
@@ -26,6 +88,7 @@ def lambda_handler(event, context):
         "Error": worker_result.error,
         "FilingId": worker_result.filing_id,
         "Logs": worker_result.logs,
+        "MetadataOnly": False,
         "Success": worker_result.success,
         "Filename": worker_result.filename,
         "ViewerEntrypoint": worker_result.viewer_entrypoint,
