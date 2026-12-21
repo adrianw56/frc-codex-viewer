@@ -2,6 +2,7 @@ package com.frc.codex.controllers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -18,6 +19,7 @@ import com.frc.codex.fulltext.FullTextHit;
 import com.frc.codex.fulltext.impl.TestFullTextSearchServiceImpl;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingStatus;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.RegistryCode;
 import com.frc.codex.model.SearchFilingsRequest;
 
@@ -40,6 +42,7 @@ class HomeControllerTest {
 		databaseManager.setStubbedSearchFilings(List.of());
 		databaseManager.setFcaFilingsEnabled(true);
 		databaseManager.setFullTextSearchEnabled(false);
+		databaseManager.updateImportCutoffSettings(ImportCutoffSettings.disabled());
 		fullTextSearchService.reset();
 	}
 
@@ -343,6 +346,109 @@ class HomeControllerTest {
 			.expectStatus().isOk()
 			.expectBody(String.class)
 			.value(body -> assertThat(body).contains("Free text search is temporarily unavailable."));
+	}
+
+	@Test
+	void importCutoffNoticeShownOnFrontendAndHidesPreCutoffFilingsAcrossSearchAndExport() {
+		// Unset by default: notice is not shown
+		restClient.get().uri("/")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> assertThat(body).doesNotContain("id=\"import-cutoff-notice\""));
+
+		Filing oldFilingDate = Filing.builder()
+				.filingId("44444444-4444-4444-4444-444444444444")
+				.status(FilingStatus.COMPLETED.toString())
+				.registryCode(RegistryCode.COMPANIES_HOUSE.getCode())
+				.companyName("OLD FILING DATE LTD")
+				.companyNumber("11111111")
+				.filingDate(LocalDateTime.of(2023, 12, 31, 0, 0))
+				.documentDate(LocalDateTime.of(2023, 9, 30, 0, 0))
+				.stubViewerUrl("index.html")
+				.build();
+		Filing oldDocDate = Filing.builder()
+				.filingId("55555555-5555-5555-5555-555555555555")
+				.status(FilingStatus.COMPLETED.toString())
+				.registryCode(RegistryCode.COMPANIES_HOUSE.getCode())
+				.companyName("OLD DOC DATE LTD")
+				.companyNumber("22222222")
+				.filingDate(LocalDateTime.of(2024, 5, 1, 0, 0))
+				.documentDate(LocalDateTime.of(2023, 12, 31, 0, 0))
+				.stubViewerUrl("index.html")
+				.build();
+		Filing noDocDateRecent = Filing.builder()
+				.filingId("66666666-6666-6666-6666-666666666666")
+				.status(FilingStatus.COMPLETED.toString())
+				.registryCode(RegistryCode.COMPANIES_HOUSE.getCode())
+				.companyName("NO DOC DATE RECENT LTD")
+				.companyNumber("33333333")
+				.filingDate(LocalDateTime.of(2024, 3, 1, 0, 0))
+				.documentDate(null)
+				.stubViewerUrl("index.html")
+				.build();
+		databaseManager.setStubbedSearchFilings(List.of(sampleFiling(), oldFilingDate, oldDocDate, noDocDateRecent));
+
+		// Filing date only mode: hides oldFilingDate, keeps oldDocDate and noDocDateRecent
+		databaseManager.updateImportCutoffSettings(new ImportCutoffSettings(LocalDate.of(2024, 1, 1), false));
+		restClient.get().uri("/?searchText=LTD")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("id=\"import-cutoff-notice\"");
+				assertThat(body).contains("Only filings with a filing date on or after");
+				assertThat(body).contains("1 January 2024");
+				assertThat(body).doesNotContain("OLD FILING DATE LTD");
+				assertThat(body).contains("OLD DOC DATE LTD");
+				assertThat(body).contains("NO DOC DATE RECENT LTD");
+			});
+
+		// Both dates mode: hides oldFilingDate and oldDocDate, keeps sampleFiling and noDocDateRecent
+		databaseManager.updateImportCutoffSettings(new ImportCutoffSettings(LocalDate.of(2024, 1, 1), true));
+		restClient.get().uri("/?searchText=LTD")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("id=\"import-cutoff-notice\"");
+				assertThat(body).contains("Only filings with a filing date and document date on or after");
+				assertThat(body).contains("1 January 2024");
+				assertThat(body).contains("filings without a recorded document date are included based on their filing date");
+				assertThat(body).doesNotContain("OLD FILING DATE LTD");
+				assertThat(body).doesNotContain("OLD DOC DATE LTD");
+				assertThat(body).contains("NO DOC DATE RECENT LTD");
+				assertThat(body).contains("Acme,");
+			});
+
+		// CSV export also excludes pre-cutoff filings
+		restClient.get().uri("/export?searchText=LTD")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(csv -> {
+				assertThat(csv).doesNotContain("OLD FILING DATE LTD");
+				assertThat(csv).doesNotContain("OLD DOC DATE LTD");
+				assertThat(csv).contains("NO DOC DATE RECENT LTD");
+				assertThat(csv).contains("01234567");
+			});
+
+		// Full text search passes cutoff to OpenSearch service
+		databaseManager.setFullTextSearchEnabled(true);
+		fullTextSearchService.setStubbedHits(List.of(
+				new FullTextHit(sampleFiling().getFilingId(), "<mark>audit</mark>"),
+				new FullTextHit(oldDocDate.getFilingId(), "<mark>audit</mark>")
+		));
+		restClient.get().uri("/?fullTextQuery=audit")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("Acme,");
+				assertThat(body).doesNotContain("OLD DOC DATE LTD");
+			});
+		assertThat(fullTextSearchService.getLastImportCutoffSettings())
+				.isEqualTo(new ImportCutoffSettings(LocalDate.of(2024, 1, 1), true));
 	}
 
 	private Filing sampleFcaFiling() {

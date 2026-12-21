@@ -2,6 +2,8 @@ package com.frc.codex.controllers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
@@ -15,6 +17,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
 import com.frc.codex.database.impl.TestDatabaseManagerImpl;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingStatus;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.RegistryCode;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
@@ -35,6 +38,7 @@ class ViewControllerTest {
 	void resetStubs() {
 		databaseManager.setStubbedSearchFilings(List.of());
 		databaseManager.setFcaFilingsEnabled(true);
+		databaseManager.updateImportCutoffSettings(ImportCutoffSettings.disabled());
 	}
 
 	@Test
@@ -142,5 +146,73 @@ class ViewControllerTest {
 				.exchange()
 				.expectStatus().is3xxRedirection()
 				.expectHeader().valueEquals("Location", "/view/" + FCA_FILING_ID + "/index.html");
+	}
+
+	@Test
+	void preCutoffFilingsReturnNotFoundAndAreRestoredWhenCutoffCleared() {
+		String oldDocFilingId = "44444444-4444-4444-4444-444444444444";
+		String noDocRecentFilingId = "55555555-5555-5555-5555-555555555555";
+		Filing oldDocFiling = Filing.builder()
+				.filingId(oldDocFilingId)
+				.status(FilingStatus.COMPLETED.toString())
+				.registryCode(RegistryCode.COMPANIES_HOUSE.getCode())
+				.companyName("OLD DOC CORP")
+				.companyNumber("01234567")
+				.externalFilingId("ch-old-doc")
+				.filingDate(LocalDateTime.of(2024, 4, 1, 0, 0))
+				.documentDate(LocalDateTime.of(2023, 12, 31, 0, 0))
+				.stubViewerUrl("index.html")
+				.oimDirectory("oim")
+				.filename("report.html")
+				.build();
+		Filing noDocRecentFiling = Filing.builder()
+				.filingId(noDocRecentFilingId)
+				.status(FilingStatus.COMPLETED.toString())
+				.registryCode(RegistryCode.COMPANIES_HOUSE.getCode())
+				.companyName("NO DOC RECENT CORP")
+				.companyNumber("01234568")
+				.externalFilingId("ch-recent-null-dd")
+				.filingDate(LocalDateTime.of(2024, 4, 1, 0, 0))
+				.documentDate(null)
+				.stubViewerUrl("index.html")
+				.build();
+		databaseManager.setStubbedSearchFilings(List.of(oldDocFiling, noDocRecentFiling));
+
+		// Cutoff on filing date only: oldDocFiling (filed 2024-04-01) is still accessible
+		databaseManager.updateImportCutoffSettings(new ImportCutoffSettings(LocalDate.of(2024, 1, 1), false));
+		restClient.get().uri("/view/" + oldDocFilingId + "/viewer")
+				.exchange()
+				.expectStatus().is3xxRedirection()
+				.expectHeader().valueEquals("Location", "/view/" + oldDocFilingId + "/index.html");
+
+		// Cutoff on both filing date and document date: oldDocFiling is hidden on all routes
+		databaseManager.updateImportCutoffSettings(new ImportCutoffSettings(LocalDate.of(2024, 1, 1), true));
+		restClient.get().uri("/view/" + oldDocFilingId + "/viewer")
+				.exchange().expectStatus().isNotFound();
+		restClient.get().uri("/view/CH/ch-old-doc/viewer")
+				.exchange().expectStatus().isNotFound();
+		restClient.get().uri("/view/" + oldDocFilingId + "/loading")
+				.exchange().expectStatus().isNotFound();
+		restClient.get().uri("/view/" + oldDocFilingId + "/wait")
+				.exchange().expectStatus().isNotFound();
+		restClient.get().uri("/view/" + oldDocFilingId + "/public")
+				.exchange().expectStatus().isNotFound();
+		restClient.get().uri("/view/" + oldDocFilingId + "/index.html")
+				.exchange().expectStatus().isNotFound();
+		restClient.get().uri("/download/" + oldDocFilingId + "/csv")
+				.exchange().expectStatus().isNotFound();
+
+		// Filing with null document date and filing date >= cutoff remains accessible
+		restClient.get().uri("/view/" + noDocRecentFilingId + "/viewer")
+				.exchange()
+				.expectStatus().is3xxRedirection()
+				.expectHeader().valueEquals("Location", "/view/" + noDocRecentFilingId + "/index.html");
+
+		// Clearing cutoff restores access immediately
+		databaseManager.updateImportCutoffSettings(ImportCutoffSettings.disabled());
+		restClient.get().uri("/view/" + oldDocFilingId + "/viewer")
+				.exchange()
+				.expectStatus().is3xxRedirection()
+				.expectHeader().valueEquals("Location", "/view/" + oldDocFilingId + "/index.html");
 	}
 }

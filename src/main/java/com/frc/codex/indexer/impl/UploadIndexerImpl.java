@@ -20,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import com.frc.codex.clients.companieshouse.FilingFormat;
 import com.frc.codex.database.DatabaseManager;
 import com.frc.codex.indexer.UploadIndexer;
 import com.frc.codex.model.ImportCutoffSettings;
@@ -172,6 +173,7 @@ public class UploadIndexerImpl implements UploadIndexer {
 				.externalFilingId(externalFilingId)
 				.externalViewUrl(externalViewUrl)
 				.filingDate(filingDate)
+				.format(registryCode == RegistryCode.FCA ? FilingFormat.ZIP.getFormat() : FilingFormat.XHTML.getFormat())
 				.registryCode(registryCode.getCode())
 				.build()
 		);

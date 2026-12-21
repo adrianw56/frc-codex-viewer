@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -52,6 +53,7 @@ import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingPayload;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.RegistryCode;
@@ -430,5 +432,46 @@ class IndexerImplTest {
 		verify(databaseManager, times(1)).getFilingsByStatus(FilingStatus.PENDING, RegistryCode.COMPANIES_HOUSE);
 		verify(databaseManager, never()).getFilingsByStatus(FilingStatus.PENDING);
 		verify(queueManager, times(1)).addJobs(eq(List.of(ch1)), any());
+	}
+
+	@Test
+	void indexFca_clampsStartDateToCutoffAndSkipsPreCutoffDocumentDates() {
+		when(databaseManager.isFcaFilingsEnabled()).thenReturn(true);
+		when(properties.filingLimitFca()).thenReturn(-1);
+		when(databaseManager.checkRegistryLimit(RegistryCode.FCA, -1)).thenReturn(false);
+		when(properties.fcaPastDays()).thenReturn(-1);
+		when(databaseManager.getImportCutoffSettings())
+				.thenReturn(new ImportCutoffSettings(LocalDate.of(2024, 1, 1), true));
+
+		FcaFiling preCutoffDocDate = new FcaFiling(
+				"OLD DOC PLC",
+				LocalDateTime.of(2023, 12, 31, 0, 0),
+				"https://data.fca.org.uk/old.zip",
+				"old.zip",
+				"https://data.fca.org.uk/old.html",
+				"5493001KJTIIGC8Y1R12",
+				"seq-old",
+				LocalDateTime.of(2024, 3, 1, 0, 0)
+		);
+		FcaFiling postCutoff = new FcaFiling(
+				"NEW PLC",
+				LocalDateTime.of(2024, 12, 31, 0, 0),
+				"https://data.fca.org.uk/new.zip",
+				"new.zip",
+				"https://data.fca.org.uk/new.html",
+				"5493001KJTIIGC8Y1R13",
+				"seq-new",
+				LocalDateTime.of(2025, 3, 1, 0, 0)
+		);
+		LocalDateTime expectedStart = LocalDateTime.of(2024, 1, 1, 0, 0);
+		when(fcaClient.fetchAllSinceDate(expectedStart)).thenReturn(List.of(preCutoffDocDate, postCutoff));
+		when(databaseManager.filingExists("FCA", "seq-new")).thenReturn(false);
+		when(databaseManager.createFiling(any(NewFilingRequest.class))).thenReturn(UUID.randomUUID());
+
+		indexer.indexFca();
+
+		verify(fcaClient, times(1)).fetchAllSinceDate(expectedStart);
+		verify(databaseManager, never()).filingExists("FCA", "seq-old");
+		verify(databaseManager, times(1)).createFiling(any(NewFilingRequest.class));
 	}
 }

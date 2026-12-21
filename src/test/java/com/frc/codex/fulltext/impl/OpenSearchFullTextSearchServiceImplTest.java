@@ -3,6 +3,7 @@ package com.frc.codex.fulltext.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -15,6 +16,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.frc.codex.database.DatabaseManager;
 import com.frc.codex.fulltext.FullTextSearchResult;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.SearchFieldKey;
 import com.frc.codex.model.SearchFilingsRequest;
 import com.frc.codex.properties.FilingIndexProperties;
@@ -116,6 +118,26 @@ class OpenSearchFullTextSearchServiceImplTest {
 
 		assertThat(root.path("sort").get(0).has("filing_date")).isTrue();
 		assertThat(root.path("sort").get(1).has("_score")).isTrue();
+	}
+
+	@Test
+	void buildSearchRequestBodyAddsImportCutoffMustNotRanges() throws Exception {
+		SearchFilingsRequest req = new SearchFilingsRequest();
+		req.setFullTextQuery("climate");
+		req.setPageNumber(1);
+		req.setPageSize(25);
+
+		ImportCutoffSettings filingOnly = new ImportCutoffSettings(LocalDate.of(2024, 1, 1), false);
+		Map<String, Object> bodyFilingOnly = service.buildSearchRequestBody(req, true, Map.of(), filingOnly);
+		String jsonFilingOnly = OBJECT_MAPPER.writeValueAsString(bodyFilingOnly);
+		assertThat(jsonFilingOnly).contains("\"filing_date\":{\"lt\":\"2024-01-01T00:00:00Z\"}");
+		assertThat(jsonFilingOnly).doesNotContain("\"document_date\":{\"lt\":");
+
+		ImportCutoffSettings bothDates = new ImportCutoffSettings(LocalDate.of(2024, 1, 1), true);
+		Map<String, Object> bodyBoth = service.buildSearchRequestBody(req, true, Map.of(), bothDates);
+		String jsonBoth = OBJECT_MAPPER.writeValueAsString(bodyBoth);
+		assertThat(jsonBoth).contains("\"filing_date\":{\"lt\":\"2024-01-01T00:00:00Z\"}");
+		assertThat(jsonBoth).contains("\"document_date\":{\"lt\":\"2024-01-01T00:00:00Z\"}");
 	}
 
 	@Test

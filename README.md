@@ -230,6 +230,19 @@ Admin dashboard capabilities include:
   - Existing preprocessed FCA filings and their S3 assets are kept intact in place (and
     excluded from **Reimport All Filings**) so turning FCA filings back on restores them
     immediately.
+- **Import Date Cutoff** (`POST /admin/import-cutoff`): Configures an optional past cutoff
+  date (persisted in `import_cutoff_settings`) applying either to **filing date only** or
+  to **both filing date and document date** (filings without a document date are evaluated
+  by filing date only). When set:
+  - Filings before the cutoff date are skipped across all import paths (Companies House
+    filing history, Companies House stream, FCA indexing, and CSV uploads) and blocked at
+    `createFiling`.
+  - Already imported filings before the cutoff date are preserved in the database but
+    hidden across search, free text search, CSV exports, admin coverage stats, background
+    metadata/full-text indexing, and all viewer/download routes (`404 Not Found`), and
+    restored automatically if the cutoff is cleared or moved earlier.
+  - A notice banner is displayed on the frontend search page explaining the active cutoff
+    date and scope to users.
 - **Local Monthly & Archive ZIPs** (`POST /admin/local-archives`): Enables sourcing
   Companies House monthly and historic archive ZIP files (`Accounts_Monthly_Data-*.zip`)
   from a configured server directory (persisted in `local_archive_settings`). Scans the

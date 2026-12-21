@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -21,6 +23,7 @@ import com.frc.codex.database.impl.TestDatabaseManagerImpl;
 import com.frc.codex.fulltext.impl.TestFullTextSearchServiceImpl;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingStatus;
+import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.RegistryCode;
 
@@ -43,6 +46,7 @@ class AdminControllerTest {
 	@AfterEach
 	void resetStubs() {
 		databaseManager.updateLocalArchiveSettings(LocalArchiveSettings.disabled());
+		databaseManager.updateImportCutoffSettings(ImportCutoffSettings.disabled());
 		databaseManager.setFcaFilingsEnabled(true);
 		databaseManager.setFullTextSearchEnabled(false);
 		databaseManager.setFullTextIndexedCount(0);
@@ -316,5 +320,98 @@ class AdminControllerTest {
 				.expectHeader().valueEquals("Location", "/admin?status=full-text-not-configured");
 
 		assertThat(databaseManager.isFullTextSearchEnabled()).isFalse();
+	}
+
+	@Test
+	void updateImportCutoffRequiresAdminCookie() {
+		MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+		form.add("cutoffDate", "2024-01-01");
+		form.add("applyToDocumentDate", "true");
+
+		restClient.post().uri("/admin/import-cutoff")
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.body(form)
+				.exchange()
+				.expectStatus().isUnauthorized();
+	}
+
+	@Test
+	void updateImportCutoffSetsRejectsInvalidAndFutureDatesAndClears() {
+		Filing oldFiling = Filing.builder()
+				.filingId("44444444-4444-4444-4444-444444444444")
+				.status(FilingStatus.COMPLETED.toString())
+				.registryCode(RegistryCode.COMPANIES_HOUSE.getCode())
+				.companyName("OLD CORP LTD")
+				.companyNumber("01234567")
+				.filingDate(LocalDateTime.of(2023, 6, 1, 0, 0))
+				.documentDate(LocalDateTime.of(2022, 12, 31, 0, 0))
+				.build();
+		databaseManager.setStubbedSearchFilings(List.of(oldFiling));
+
+		// Reject malformed date
+		MultiValueMap<String, String> badForm = new LinkedMultiValueMap<>();
+		badForm.add("cutoffDate", "not-a-date");
+		restClient.post().uri("/admin/import-cutoff")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.body(badForm)
+				.exchange()
+				.expectStatus().is3xxRedirection()
+				.expectHeader().valueEquals("Location", "/admin?status=import-cutoff-invalid-date");
+		assertThat(databaseManager.getImportCutoffSettings().isActive()).isFalse();
+
+		// Reject today / future date
+		MultiValueMap<String, String> todayForm = new LinkedMultiValueMap<>();
+		todayForm.add("cutoffDate", LocalDate.now().toString());
+		restClient.post().uri("/admin/import-cutoff")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.body(todayForm)
+				.exchange()
+				.expectStatus().is3xxRedirection()
+				.expectHeader().valueEquals("Location", "/admin?status=import-cutoff-not-in-past");
+		assertThat(databaseManager.getImportCutoffSettings().isActive()).isFalse();
+
+		// Save valid past date for both filing date and document date
+		MultiValueMap<String, String> validForm = new LinkedMultiValueMap<>();
+		validForm.add("cutoffDate", "2024-01-01");
+		validForm.add("applyToDocumentDate", "true");
+		restClient.post().uri("/admin/import-cutoff")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.body(validForm)
+				.exchange()
+				.expectStatus().is3xxRedirection()
+				.expectHeader().valueEquals("Location", "/admin?status=import-cutoff-updated");
+
+		ImportCutoffSettings saved = databaseManager.getImportCutoffSettings();
+		assertThat(saved.cutoffDate()).isEqualTo(LocalDate.of(2024, 1, 1));
+		assertThat(saved.applyToDocumentDate()).isTrue();
+
+		restClient.get().uri("/admin?status=import-cutoff-updated")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class)
+				.value(body -> {
+					assertThat(body).contains("Import cutoff settings updated.");
+					assertThat(body).contains("2024-01-01");
+					assertThat(body).contains("Filing date and document date");
+					assertThat(body).contains("Stored filings currently hidden by cutoff:");
+				});
+
+		// Clear cutoff via clear button
+		MultiValueMap<String, String> clearForm = new LinkedMultiValueMap<>();
+		clearForm.add("cutoffDate", "2024-01-01");
+		clearForm.add("clear", "true");
+		restClient.post().uri("/admin/import-cutoff")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.body(clearForm)
+				.exchange()
+				.expectStatus().is3xxRedirection()
+				.expectHeader().valueEquals("Location", "/admin?status=import-cutoff-cleared");
+
+		assertThat(databaseManager.getImportCutoffSettings().isActive()).isFalse();
 	}
 }
