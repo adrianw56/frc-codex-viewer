@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS fca_settings (
+    id INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    enabled BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+INSERT INTO fca_settings (id, enabled)
+VALUES (1, TRUE)
+ON CONFLICT (id) DO NOTHING;

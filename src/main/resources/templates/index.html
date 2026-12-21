@@ -137,12 +137,19 @@
                             </label>
                             <div id="registryCode-hint" class="govuk-hint">
                             </div>
-                            <select class="govuk-select" id="registryCode" th:field="*{registryCode}" aria-describedby="registryCode-hint">
+                            <select th:if="${fcaFilingsEnabled}" class="govuk-select" id="registryCode" th:field="*{registryCode}" aria-describedby="registryCode-hint">
                                 <option value="" selected data-i18n="index:registry.any">Any</option>
                                 <option th:each="registry:${T(com.frc.codex.model.RegistryCode).values()}"
                                         th:value="${registry.getCode()}"
                                         th:text="${registry.getFullName()}"></option>
                             </select>
+                            <th:block th:unless="${fcaFilingsEnabled}">
+                                <select class="govuk-select" id="registryCode" disabled="disabled" aria-describedby="registryCode-hint">
+                                    <option value="CH" selected="selected"
+                                            th:text="${T(com.frc.codex.model.RegistryCode).COMPANIES_HOUSE.getFullName()}">Companies House</option>
+                                </select>
+                                <input type="hidden" name="registryCode" value="CH">
+                            </th:block>
                         </div>
                     </div>
                 </div>

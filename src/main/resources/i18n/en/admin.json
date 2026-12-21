@@ -52,9 +52,17 @@
       },
       "fca": {
         "dataApiUrl": "FCA Data API Base URL",
+        "enabled": "FCA Filings Enabled",
         "searchApiUrl": "FCA Search API URL"
       },
       "header": "Configuration"
+    },
+    "fcaSettings": {
+      "description": "Control whether FCA filings are enabled across search, viewing, downloading, and indexing. When turned off, no FCA filings are shown or accessible and no FCA API calls are made. Existing preprocessed FCA filings are kept aside and restored if turned back on.",
+      "enable": "Enable FCA filings",
+      "header": "FCA Filings",
+      "save": "Save FCA Settings",
+      "storedCount": "Stored FCA filings in database:"
     },
     "indexedFields": {
       "blank": "Blank",

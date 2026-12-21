@@ -33,6 +33,7 @@ class HomeControllerTest {
 	@AfterEach
 	void resetStubs() {
 		databaseManager.setStubbedSearchFilings(List.of());
+		databaseManager.setFcaFilingsEnabled(true);
 	}
 
 	@Test
@@ -160,6 +161,123 @@ class HomeControllerTest {
 		request.setPageNumber(3);
 		request.setRegistryCode("CH");
 		assertThat(request.getExportLink()).isEqualTo("/export?searchText=Acme&registryCode=CH");
+	}
+
+	@Test
+	void indexPageShowsAllRegistryOptionsWhenFcaEnabled() {
+		restClient.get().uri("/")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("Financial Conduct Authority (FCA)");
+				assertThat(body).contains("Companies House");
+				assertThat(body).contains("data-i18n=\"index:registry.any\"");
+			});
+	}
+
+	@Test
+	void indexPageFixesRegistryDropdownToCompaniesHouseWhenFcaDisabled() {
+		databaseManager.setFcaFilingsEnabled(false);
+
+		restClient.get().uri("/")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("<select class=\"govuk-select\" id=\"registryCode\" disabled=\"disabled\"");
+				assertThat(body).contains("<input type=\"hidden\" name=\"registryCode\" value=\"CH\">");
+				assertThat(body).contains("<option value=\"CH\" selected=\"selected\">Companies House</option>");
+				assertThat(body).doesNotContain("Financial Conduct Authority (FCA)");
+				assertThat(body).doesNotContain("data-i18n=\"index:registry.any\"");
+			});
+	}
+
+	@Test
+	void searchAndExportExcludeFcaFilingsWhenDisabledAndRestoreWhenReenabled() {
+		databaseManager.setStubbedSearchFilings(List.of(sampleFiling(), sampleFcaFiling()));
+
+		// Enabled by default: both CH and FCA filings appear in search and CSV export
+		restClient.get().uri("/?searchText=Acme")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("Acme,");
+				assertThat(body).contains("FCA ACME PLC");
+			});
+
+		// Turn FCA filings OFF
+		databaseManager.setFcaFilingsEnabled(false);
+
+		// Search returns only CH filings
+		restClient.get().uri("/?searchText=Acme")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("Acme,");
+				assertThat(body).doesNotContain("FCA ACME PLC");
+				assertThat(body).contains("href=\"/export?searchText=Acme&amp;registryCode=CH\"");
+			});
+
+		// Explicit registryCode=FCA query returns no results
+		restClient.get().uri("/?registryCode=FCA")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("No filings matched your search criteria.");
+				assertThat(body).doesNotContain("FCA ACME PLC");
+			});
+
+		// CSV export omits FCA filings
+		restClient.get().uri("/export?searchText=Acme")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(csv -> {
+				String[] lines = csv.stripTrailing().split("\\r?\\n");
+				assertThat(lines).hasSize(2);
+				assertThat(lines[1]).contains("01234567");
+				assertThat(csv).doesNotContain("FCA ACME PLC");
+			});
+
+		// CSV export with explicit registryCode=FCA returns headers only
+		restClient.get().uri("/export?registryCode=FCA")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(csv -> {
+				String[] lines = csv.stripTrailing().split("\\r?\\n");
+				assertThat(lines).hasSize(1);
+			});
+
+		// Turn FCA filings BACK ON: preserved FCA filing is immediately restored
+		databaseManager.setFcaFilingsEnabled(true);
+
+		restClient.get().uri("/?searchText=Acme")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("Acme,");
+				assertThat(body).contains("FCA ACME PLC");
+			});
+	}
+
+	private Filing sampleFcaFiling() {
+		return Filing.builder()
+				.filingId("33333333-3333-3333-3333-333333333333")
+				.status(FilingStatus.COMPLETED.toString())
+				.registryCode(RegistryCode.FCA.getCode())
+				.companyName("FCA ACME PLC")
+				.companyNumber("5493001KJTIIGC8Y1R12")
+				.externalFilingId("fca-seq-1")
+				.documentDate(LocalDateTime.of(2025, 3, 31, 0, 0))
+				.filingDate(LocalDateTime.of(2025, 6, 15, 0, 0))
+				.stubViewerUrl("index.html")
+				.build();
 	}
 
 	private Filing sampleFiling() {

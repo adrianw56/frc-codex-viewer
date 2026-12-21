@@ -18,7 +18,12 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
 import com.frc.codex.database.impl.TestDatabaseManagerImpl;
+import com.frc.codex.model.Filing;
+import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.LocalArchiveSettings;
+import com.frc.codex.model.RegistryCode;
+
+import java.util.List;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
 @AutoConfigureRestTestClient
@@ -34,6 +39,8 @@ class AdminControllerTest {
 	@AfterEach
 	void resetStubs() {
 		databaseManager.updateLocalArchiveSettings(LocalArchiveSettings.disabled());
+		databaseManager.setFcaFilingsEnabled(true);
+		databaseManager.setStubbedSearchFilings(List.of());
 	}
 
 	@Test
@@ -138,5 +145,90 @@ class AdminControllerTest {
 		LocalArchiveSettings saved = databaseManager.getLocalArchiveSettings();
 		assertThat(saved.enabled()).isFalse();
 		assertThat(saved.directoryPath()).isEqualTo(unmountedDir.toString());
+	}
+
+	@Test
+	void updateFcaSettingsRequiresAdminCookie() {
+		MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+		form.add("enabled", "false");
+
+		restClient.post().uri("/admin/fca-settings")
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.body(form)
+				.exchange()
+				.expectStatus().isUnauthorized();
+	}
+
+	@Test
+	void adminPageDefaultsToFcaFilingsEnabled() {
+		assertThat(databaseManager.isFcaFilingsEnabled()).isTrue();
+
+		restClient.get().uri("/admin")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class)
+				.value(body -> {
+					assertThat(body).contains("action=\"/admin/fca-settings\"");
+					assertThat(body).contains("FCA Filings Enabled");
+					assertThat(body).contains("Enable FCA filings");
+				});
+	}
+
+	@Test
+	void updateFcaSettingsDisablesPreservesAndReenablesFcaFilings() {
+		Filing fcaFiling = Filing.builder()
+				.filingId("33333333-3333-3333-3333-333333333333")
+				.status(FilingStatus.COMPLETED.toString())
+				.registryCode(RegistryCode.FCA.getCode())
+				.companyName("FCA CORP PLC")
+				.companyNumber("5493001KJTIIGC8Y1R12")
+				.stubViewerUrl("index.html")
+				.build();
+		databaseManager.setStubbedSearchFilings(List.of(fcaFiling));
+
+		// Turn OFF FCA filings (unchecked checkbox omits "enabled" param)
+		restClient.post().uri("/admin/fca-settings")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.body(new LinkedMultiValueMap<>())
+				.exchange()
+				.expectStatus().is3xxRedirection()
+				.expectHeader().valueEquals("Location", "/admin?status=fca-settings-disabled");
+
+		assertThat(databaseManager.isFcaFilingsEnabled()).isFalse();
+		assertThat(databaseManager.getRegistryCount(RegistryCode.FCA)).isEqualTo(1L);
+
+		restClient.get().uri("/admin?status=fca-settings-disabled")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class)
+				.value(body -> {
+					assertThat(body).contains("FCA filings disabled. Existing FCA filings are preserved and hidden until re-enabled.");
+					assertThat(body).contains("Stored FCA filings in database:");
+				});
+
+		// Smoke test endpoint refuses to call FCA API when disabled
+		restClient.get().uri("/admin/smoketest/fca")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.exchange()
+				.expectStatus().isEqualTo(503)
+				.expectBody(String.class)
+				.value(body -> assertThat(body).contains("FCA filings are disabled"));
+
+		// Turn BACK ON FCA filings
+		MultiValueMap<String, String> enableForm = new LinkedMultiValueMap<>();
+		enableForm.add("enabled", "true");
+		restClient.post().uri("/admin/fca-settings")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+				.body(enableForm)
+				.exchange()
+				.expectStatus().is3xxRedirection()
+				.expectHeader().valueEquals("Location", "/admin?status=fca-settings-enabled");
+
+		assertThat(databaseManager.isFcaFilingsEnabled()).isTrue();
+		assertThat(databaseManager.getRegistryCount(RegistryCode.FCA)).isEqualTo(1L);
 	}
 }

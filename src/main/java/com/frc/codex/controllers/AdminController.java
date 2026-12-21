@@ -124,6 +124,9 @@ public class AdminController extends BaseController {
 		model.addAttribute("chEnableDailyArchives", properties.enableIndexingDailyArchives());
 		model.addAttribute("chEnableMonthlyArchives", properties.enableIndexingMonthlyArchives());
 		model.addAttribute("chEnableArchiveArchives", properties.enableIndexingArchiveArchives());
+		boolean fcaFilingsEnabled = databaseManager.isFcaFilingsEnabled();
+		model.addAttribute("fcaFilingsEnabled", fcaFilingsEnabled);
+		model.addAttribute("fcaFilingsCount", String.format("%,d", databaseManager.getRegistryCount(RegistryCode.FCA)));
 		model.addAttribute("fcaDataApiBaseUrl", properties.fcaDataApiBaseUrl());
 		model.addAttribute("fcaSearchApiUrl", properties.fcaSearchApiUrl());
 		List<IndexedFieldStats> indexedFieldStats = databaseManager.getIndexedFieldStats();
@@ -158,6 +161,8 @@ public class AdminController extends BaseController {
 		}
 		return switch (status) {
 			case "settings-updated" -> "Search field settings updated.";
+			case "fca-settings-enabled" -> "FCA filings enabled. Previously stored FCA filings are now active.";
+			case "fca-settings-disabled" -> "FCA filings disabled. Existing FCA filings are preserved and hidden until re-enabled.";
 			case "local-archives-updated" -> "Local archive settings updated.";
 			case "local-archives-missing-path" -> "Please enter a directory path to enable local archive sourcing.";
 			case "local-archives-invalid-path" -> "Local archive directory does not exist or is not readable on the server.";
@@ -173,6 +178,18 @@ public class AdminController extends BaseController {
 					: null;
 			default -> null;
 		};
+	}
+
+	@PostMapping("/admin/fca-settings")
+	public Object updateFcaSettings(
+			HttpServletRequest request,
+			@RequestParam(value = "enabled", defaultValue = "false") boolean enabled
+	) {
+		if (!authenticateAdmin(request)) {
+			return new ResponseEntity<>("Unauthorized", HttpStatus.UNAUTHORIZED);
+		}
+		databaseManager.setFcaFilingsEnabled(enabled);
+		return "redirect:/admin?status=" + (enabled ? "fca-settings-enabled" : "fca-settings-disabled");
 	}
 
 	@PostMapping("/admin/local-archives")
@@ -365,6 +382,9 @@ public class AdminController extends BaseController {
 		if (!authenticateAdmin(request)) {
 			return new ResponseEntity<>("Unauthorized", HttpStatus.UNAUTHORIZED);
 		}
+		if (!databaseManager.isFcaFilingsEnabled()) {
+			return new ResponseEntity<>("FCA filings are disabled", HttpStatus.SERVICE_UNAVAILABLE);
+		}
 		ModelAndView model = new ModelAndView("admin/smoketest/fca");
 		LocalDateTime sinceDate = LocalDateTime.now().minusDays(30);
 		List<FcaFiling> filings = this.fcaClient.fetchAllSinceDate(sinceDate);
@@ -398,7 +418,10 @@ public class AdminController extends BaseController {
 		HashMap<RegistryCode, Filing> filings = new HashMap<>();
 		boolean filingsReady = false;
 		while (!filingsReady) {
-			for(RegistryCode registryCode : RegistryCode.values()) {
+			List<RegistryCode> expectedRegistries = databaseManager.isFcaFilingsEnabled()
+					? Arrays.asList(RegistryCode.values())
+					: List.of(RegistryCode.COMPANIES_HOUSE);
+			for (RegistryCode registryCode : expectedRegistries) {
 				if (!filings.containsKey(registryCode)) {
 					List<Filing> pendingFilings = this.databaseManager.getFilingsByStatus(FilingStatus.PENDING, registryCode);
 					if (pendingFilings.size() > 0) {
@@ -406,9 +429,9 @@ public class AdminController extends BaseController {
 					}
 				}
 			}
-			filingsReady = filings.size() >= RegistryCode.values().length;
+			filingsReady = expectedRegistries.stream().allMatch(filings::containsKey);
 			if (!filingsReady) {
-				Set<RegistryCode> missing = new HashSet<>(Arrays.asList(RegistryCode.values()));
+				Set<RegistryCode> missing = new HashSet<>(expectedRegistries);
 				missing.removeAll(filings.keySet());
 				LOG.info("Waiting for PENDING filings from registries: {}", missing);
 				Thread.sleep(5000);

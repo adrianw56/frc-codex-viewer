@@ -113,8 +113,26 @@ public class ViewController {
 		return loadingResult(filing);
 	}
 
+	private boolean isFcaFiling(Filing filing) {
+		return filing != null && RegistryCode.FCA.getCode().equalsIgnoreCase(filing.getRegistryCode());
+	}
+
+	private Filing getAccessibleFiling(UUID filingUuid) {
+		Filing filing = databaseManager.getFiling(filingUuid);
+		if (filing == null) {
+			throw new ResponseStatusException(NOT_FOUND, "Unable to find filing.");
+		}
+		if (isFcaFiling(filing) && !databaseManager.isFcaFilingsEnabled()) {
+			throw new ResponseStatusException(NOT_FOUND, "Unable to find filing.");
+		}
+		return filing;
+	}
+
 	private void processFiling(Filing filing) {
 		UUID filingId = filing.getFilingId();
+		if (isFcaFiling(filing) && !databaseManager.isFcaFilingsEnabled()) {
+			throw new ResponseStatusException(NOT_FOUND, "Unable to find filing.");
+		}
 		if (!FilingStatus.isProcessingAllowed(filing.getStatus())) {
 			throw new ResponseStatusException(NOT_FOUND, "Filing has been deleted.");
 		}
@@ -141,6 +159,8 @@ public class ViewController {
 	public ModelAndView loadingPage(
 			@PathVariable("filingId") String filingId
 	) {
+		UUID filingUuid = UUID.fromString(filingId);
+		getAccessibleFiling(filingUuid);
 		ModelAndView model = new ModelAndView("view/loading");
 		model.addObject("iframeSrc", "/view/" + filingId + "/public");
 		return model;
@@ -159,7 +179,7 @@ public class ViewController {
 		}
 		LOG.info("[ANALYTICS] DOWNLOAD (filingId=\"{}\",format=\"{}\")", filingId, oimFormat.getFormat());
 		UUID filingUuid = UUID.fromString(filingId);
-		Filing filing = databaseManager.getFiling(filingUuid);
+		Filing filing = getAccessibleFiling(filingUuid);
 		boolean internalError = false;
 		if (filing.getStatus().equals(FilingStatus.PENDING.toString()) || filing.getStatus().equals(FilingStatus.QUEUED.toString())) {
 			CompletableFuture<InvokeResponse> future = invokeFutures.get(filingUuid);
@@ -170,7 +190,7 @@ public class ViewController {
 			internalError = !waitForFiling(filingUuid);
 			if (!internalError) {
 				// Reload the filing object from the database now with processed filename details.
-				filing = databaseManager.getFiling(filingUuid);
+				filing = getAccessibleFiling(filingUuid);
 			}
 		}
 		if (
@@ -207,7 +227,7 @@ public class ViewController {
 	) throws InterruptedException {
 
 		UUID filingUuid = UUID.fromString(filingId);
-		Filing filing = databaseManager.getFiling(filingUuid);
+		Filing filing = getAccessibleFiling(filingUuid);
 		if (!filingSupportsPreview(filing)) {
 			return;
 		}
@@ -258,6 +278,9 @@ public class ViewController {
 			@PathVariable("registryCode") String registryCode,
 			@PathVariable("externalFilingId") String externalFilingId
 	) {
+		if (RegistryCode.FCA.getCode().equalsIgnoreCase(registryCode) && !databaseManager.isFcaFilingsEnabled()) {
+			throw new ResponseStatusException(NOT_FOUND, "Unable to find filing.");
+		}
 		UUID filingId = databaseManager.getFilingId(registryCode, externalFilingId);
 		if (filingId == null) {
 			throw new ResponseStatusException(NOT_FOUND, "Unable to find filing.");
@@ -273,7 +296,7 @@ public class ViewController {
 			@PathVariable("filingId") String filingId
 	) {
 		UUID filingUuid = UUID.fromString(filingId);
-		Filing filing = databaseManager.getFiling(filingUuid);
+		Filing filing = getAccessibleFiling(filingUuid);
 		LOG.info("[ANALYTICS] VIEWER (filingId=\"{}\",companyNumber=\"{}\")", filingId, filing.getCompanyNumber());
 		if (filing.getStatus().equals(FilingStatus.COMPLETED.toString())) {
 			// Already completed, redirect directly to viewer.
@@ -303,6 +326,17 @@ public class ViewController {
 			@PathVariable("jobId") String jobId,
 			@PathVariable("assetKey") String assetKey
 	) throws IOException {
+		if (!databaseManager.isFcaFilingsEnabled()) {
+			try {
+				UUID filingUuid = UUID.fromString(jobId);
+				Filing filing = databaseManager.getFiling(filingUuid);
+				if (isFcaFiling(filing)) {
+					throw new ResponseStatusException(NOT_FOUND, "Filing asset not found.");
+				}
+			} catch (IllegalArgumentException ignored) {
+				// Non-UUID jobId cannot match an FCA filing record
+			}
+		}
 		String key = jobId + "/" + assetKey;
 		GetObjectRequest getObjectRequest = GetObjectRequest.builder()
 				.bucket(properties.s3ResultsBucketName())
@@ -332,9 +366,10 @@ public class ViewController {
 	) {
 		LOG.info("[ANALYTICS] LOADING (filingId=\"{}\")", filingId);
 		UUID filingUuid = UUID.fromString(filingId);
+		Filing filing = getAccessibleFiling(filingUuid);
 		if (!invokeFutures.containsKey(filingUuid)) {
 			// We want to invoke on-demand processing here, but not actually return the /loading result.
-			onDemandViewer(databaseManager.getFiling(filingUuid));
+			onDemandViewer(filing);
 		}
 		if (waitForFiling(filingUuid)) {
 			return new ModelAndView("redirect:/view/" + filingId + "/viewer");

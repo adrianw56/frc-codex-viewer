@@ -51,6 +51,21 @@
         </form>
     </div>
     <div class="admin-container">
+        <h2 data-i18n="admin:index.fcaSettings.header">FCA Filings</h2>
+        <p data-i18n="admin:index.fcaSettings.description">Control whether FCA filings are enabled across search, viewing, downloading, and indexing. When turned off, no FCA filings are shown or accessible and no FCA API calls are made. Existing preprocessed FCA filings are kept aside and restored if turned back on.</p>
+        <p><span data-i18n="admin:index.fcaSettings.storedCount">Stored FCA filings in database:</span> <strong th:text="${fcaFilingsCount}">0</strong></p>
+        <form method="post" action="/admin/fca-settings">
+            <div style="margin-bottom: 0.75rem;">
+                <label>
+                    <input type="checkbox" name="enabled" value="true"
+                           th:checked="${fcaFilingsEnabled}">
+                    <span data-i18n="admin:index.fcaSettings.enable">Enable FCA filings</span>
+                </label>
+            </div>
+            <button type="submit" data-i18n="admin:index.fcaSettings.save">Save FCA Settings</button>
+        </form>
+    </div>
+    <div class="admin-container">
         <h2 data-i18n="admin:index.localArchives.header">Local Monthly &amp; Archive ZIPs</h2>
         <p data-i18n="admin:index.localArchives.description">Source Companies House monthly and historic archive ZIP files (Accounts_Monthly_Data-*.zip) from a local server directory before checking Companies House. Already processed ZIP filenames will not be processed again.</p>
         <form method="post" action="/admin/local-archives">
@@ -131,6 +146,10 @@
             <tr>
                 <th data-i18n="admin:index.configuration.coho.localArchivesDirectory">Companies House Local Archives Directory</th>
                 <td th:text="${#strings.isEmpty(localArchiveSettings.directoryPath()) ? 'Not configured' : localArchiveSettings.directoryPath()}">Not configured</td>
+            </tr>
+            <tr>
+                <th data-i18n="admin:index.configuration.fca.enabled">FCA Filings Enabled</th>
+                <td th:text="${fcaFilingsEnabled}">true</td>
             </tr>
             <tr>
                 <th data-i18n="admin:index.configuration.fca.dataApiUrl">FCA Data API Base URL</th>

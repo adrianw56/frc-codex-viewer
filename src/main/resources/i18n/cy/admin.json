@@ -52,9 +52,17 @@
       },
       "fca": {
         "dataApiUrl": "URL Sylfaen API Data FCA",
+        "enabled": "Ffeiliau FCA wedi'u Galluogi",
         "searchApiUrl": "URL FCA Search API"
       },
       "header": "Cyfluniad"
+    },
+    "fcaSettings": {
+      "description": "Rheoli a yw ffeiliau FCA wedi'u galluogi ar draws chwilio, gweld, lawrlwytho a mynegeio. Pan fyddant wedi'u diffodd, ni ddangosir nac ni cheir mynediad at unrhyw ffeiliau FCA ac ni wneir unrhyw alwadau API FCA. Cedwir ffeiliau FCA presennol sydd wedi'u rhag-brosesu o'r neilltu a'u hadfer os cânt eu troi yn ôl ymlaen.",
+      "enable": "Galluogi ffeiliau FCA",
+      "header": "Ffeiliau FCA",
+      "save": "Cadw Gosodiadau FCA",
+      "storedCount": "Ffeiliau FCA wedi'u storio yn y gronfa ddata:"
     },
     "indexedFields": {
       "blank": "Gwag",

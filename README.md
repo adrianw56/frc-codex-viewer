@@ -181,10 +181,22 @@ This will require a user to first navigate to `/admin/login/{ADMIN_KEY}` to gain
 
 Admin dashboard capabilities include:
 - **Indexed Fields Coverage:** Displays populated/blank counts and coverage percentages
-  across all non-deleted filings.
+  across all active non-deleted filings (excluding FCA filings while disabled).
 - **Frontend Search Fields:** Toggles which fields appear in the frontend Advanced search
   section (persisted in `search_field_settings`; disables the section entirely if all
   fields are unchecked).
+- **FCA Filings** (`POST /admin/fca-settings`): Toggles FCA filings on or off (enabled by
+  default; persisted in `fca_settings`). When turned off:
+  - No FCA filings are returned in search results or CSV exports, and the Registry
+    dropdown on the search page is fixed to **Companies House** only.
+  - All FCA filing viewer, loading, public preview, direct S3 asset, and OIM download
+    routes return `404 Not Found`.
+  - No FCA API calls are made (scheduled FCA indexing, Lambda metadata preprocessing,
+    SQS job queueing, CSV upload indexing, and `/admin/smoketest/fca` all skip or block
+    FCA).
+  - Existing preprocessed FCA filings and their S3 assets are kept intact in place (and
+    excluded from **Reimport All Filings**) so turning FCA filings back on restores them
+    immediately.
 - **Local Monthly & Archive ZIPs** (`POST /admin/local-archives`): Enables sourcing
   Companies House monthly and historic archive ZIP files (`Accounts_Monthly_Data-*.zip`)
   from a configured server directory (persisted in `local_archive_settings`). Scans the
@@ -194,14 +206,15 @@ Admin dashboard capabilities include:
   When running in Docker, bind-mount the host folder read-only into `frc-codex-server`
   (see `dev/compose-local.yml.example`) and enter the in-container path.
 - **Configuration:** Displays active Companies House (including Daily, Monthly, Historic,
-  and Local archive settings) and FCA settings.
+  and Local archive settings) and FCA settings (including whether FCA filings are enabled).
 - **Admin Tools:**
   - **Queue Company Number** (`POST /admin/company/queue`): Queues or re-queues a Companies
     House company number so the indexer fetches its full accounts filing history.
   - **Reset Filing** (`POST /admin/filing/reset`): Resets a single filing to `pending` and
     clears its extracted metadata.
-  - **Reimport All Filings** (`POST /admin/filing/reset-all`): Resets all non-deleted
-    filings to `pending` and clears extracted taxonomy metadata so they are re-indexed.
+  - **Reimport All Filings** (`POST /admin/filing/reset-all`): Resets all active
+    non-deleted filings to `pending` and clears extracted taxonomy metadata so they are
+    re-indexed (preserves kept-aside FCA filings when FCA filings are disabled).
 
 ## Key Configuration Environment Variables
 

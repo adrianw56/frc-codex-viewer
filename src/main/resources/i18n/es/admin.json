@@ -52,9 +52,17 @@
       },
       "fca": {
         "dataApiUrl": "URL de la Base de Datos de la API de FCA",
+        "enabled": "Presentaciones de FCA habilitadas",
         "searchApiUrl": "URL de la API de Búsqueda de FCA"
       },
       "header": "Configuración"
+    },
+    "fcaSettings": {
+      "description": "Controla si las presentaciones de FCA están habilitadas en la búsqueda, visualización, descarga e indexación. Cuando está desactivado, no se muestran ni son accesibles las presentaciones de FCA y no se realizan llamadas a la API de FCA. Las presentaciones de FCA ya preprocesadas se conservan apartadas y se restauran si se vuelve a activar.",
+      "enable": "Habilitar presentaciones de FCA",
+      "header": "Presentaciones de FCA",
+      "save": "Guardar Configuración de FCA",
+      "storedCount": "Presentaciones de FCA almacenadas en la base de datos:"
     },
     "indexedFields": {
       "blank": "En blanco",

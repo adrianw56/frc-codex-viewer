@@ -32,6 +32,7 @@ import com.frc.codex.model.companieshouse.CompaniesHouseArchive;
 public class TestDatabaseManagerImpl implements DatabaseManager {
 	private List<Filing> stubbedSearchFilings = List.of();
 	private LocalArchiveSettings localArchiveSettings = LocalArchiveSettings.disabled();
+	private boolean fcaFilingsEnabled = true;
 
 	public TestDatabaseManagerImpl() {}
 
@@ -78,7 +79,13 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 	}
 
 	public Filing getFiling(UUID filingId) {
-		return null;
+		if (filingId == null) {
+			return null;
+		}
+		return stubbedSearchFilings.stream()
+				.filter(f -> filingId.equals(f.getFilingId()))
+				.findFirst()
+				.orElse(null);
 	}
 
 	public Filing getFiling(String companyNumber, LocalDate documentDate) {
@@ -86,7 +93,15 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 	}
 
 	public UUID getFilingId(String registryCode, String externalFilingId) {
-		return null;
+		if (registryCode == null || externalFilingId == null) {
+			return null;
+		}
+		return stubbedSearchFilings.stream()
+				.filter(f -> registryCode.equalsIgnoreCase(f.getRegistryCode())
+						&& externalFilingId.equals(f.getExternalFilingId()))
+				.map(Filing::getFilingId)
+				.findFirst()
+				.orElse(null);
 	}
 
 	public LocalDateTime getLatestFcaFilingDate(LocalDateTime defaultDate) {
@@ -114,11 +129,16 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 	}
 
 	public long getFilingsCount(SearchFilingsRequest searchFilingsRequest) {
-		return stubbedSearchFilings.size();
+		return filteredStubbedSearchFilings(searchFilingsRequest).size();
 	}
 
 	public long getRegistryCount(RegistryCode registryCode) {
-		return 0;
+		if (registryCode == null) {
+			return 0;
+		}
+		return stubbedSearchFilings.stream()
+				.filter(f -> registryCode.getCode().equalsIgnoreCase(f.getRegistryCode()))
+				.count();
 	}
 
 	public void resetCompany(String companyNumber) { }
@@ -163,10 +183,30 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 		this.localArchiveSettings = settings == null ? LocalArchiveSettings.disabled() : settings;
 	}
 
+	public boolean isFcaFilingsEnabled() {
+		return fcaFilingsEnabled;
+	}
+
+	public void setFcaFilingsEnabled(boolean enabled) {
+		this.fcaFilingsEnabled = enabled;
+	}
+
+	private List<Filing> filteredStubbedSearchFilings(SearchFilingsRequest searchFilingsRequest) {
+		return stubbedSearchFilings.stream()
+				.filter(filing -> fcaFilingsEnabled
+						|| !RegistryCode.FCA.getCode().equalsIgnoreCase(filing.getRegistryCode()))
+				.filter(filing -> searchFilingsRequest == null
+						|| searchFilingsRequest.getRegistryCode() == null
+						|| searchFilingsRequest.getRegistryCode().isEmpty()
+						|| searchFilingsRequest.getRegistryCode().equalsIgnoreCase(filing.getRegistryCode()))
+				.toList();
+	}
+
 	public List<Filing> searchFilings(SearchFilingsRequest searchFilingsRequest) {
-		int fromIndex = (int) Math.min(Math.max(0, searchFilingsRequest.getOffset()), stubbedSearchFilings.size());
-		int toIndex = (int) Math.min(fromIndex + Math.max(1, searchFilingsRequest.getLimit()), stubbedSearchFilings.size());
-		return stubbedSearchFilings.subList(fromIndex, toIndex);
+		List<Filing> filtered = filteredStubbedSearchFilings(searchFilingsRequest);
+		int fromIndex = (int) Math.min(Math.max(0, searchFilingsRequest.getOffset()), filtered.size());
+		int toIndex = (int) Math.min(fromIndex + Math.max(1, searchFilingsRequest.getLimit()), filtered.size());
+		return filtered.subList(fromIndex, toIndex);
 	}
 
 	public void updateFilingStatus(UUID filingId, String status) { }

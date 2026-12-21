@@ -125,14 +125,16 @@ public class IndexerImpl implements Indexer {
 
 	public String getStatus() {
 		boolean healthy = jobs.stream().allMatch(IndexerJob::isHealthy);
+		boolean fcaEnabled = databaseManager.isFcaFilingsEnabled();
 		return String.format("""
 						Indexer Status: %s
 						%s
-						FCA:
+						FCA: %s
 						\tLast started: %s
 						\tLast finished: %s""",
 				healthy ? "Healthy" : "Unhealthy",
 				String.join("\n", jobs.stream().map(IndexerJob::getStatus).toList()),
+				fcaEnabled ? "Enabled" : "Disabled",
 				fcaSessionLastStartedDate,
 				fcaSessionLastEndedDate
 		);
@@ -416,6 +418,10 @@ public class IndexerImpl implements Indexer {
 	@Scheduled(initialDelay = 1, fixedDelay = 60, timeUnit = TimeUnit.MINUTES)
 	public void indexFca() {
 		// TODO: Implement as IndexerJob
+		if (!databaseManager.isFcaFilingsEnabled()) {
+			LOG.info("Skipping FCA indexing because FCA filings are disabled.");
+			return;
+		}
 		fcaSessionLastStartedDate = new Date();
 		LOG.info("Starting FCA indexing at {}", fcaSessionLastStartedDate);
 		if (databaseManager.checkRegistryLimit(RegistryCode.FCA, properties.filingLimitFca())) {
@@ -432,6 +438,10 @@ public class IndexerImpl implements Indexer {
 		}
 		List<FcaFiling> filings = fcaClient.fetchAllSinceDate(fcaStartDate);
 		for (FcaFiling filing : filings) {
+			if (!databaseManager.isFcaFilingsEnabled()) {
+				LOG.info("Stopping FCA indexing because FCA filings were disabled.");
+				break;
+			}
 			NewFilingRequest newFilingRequest = NewFilingRequest.builder()
 					.companyName(filing.companyName())
 					.companyNumber(filing.lei())
@@ -517,23 +527,28 @@ public class IndexerImpl implements Indexer {
 						failedThisRun
 				);
 				if (filing == null) {
-					filing = pollNextFcaFiling(fcaQueue, inFlight, failedThisRun);
-					if (filing == null && !fcaExhausted) {
-						int fetchLimit = batchSize + inFlight.size() + failedThisRun.size();
-						List<Filing> fetchedFca = databaseManager.getFilingsNeedingMetadata(
-								RegistryCode.FCA,
-								fetchLimit
-						);
-						for (Filing candidate : fetchedFca) {
-							UUID id = candidate.getFilingId();
-							if (!inFlight.contains(id) && !failedThisRun.contains(id)) {
-								fcaQueue.add(candidate);
+					if (databaseManager.isFcaFilingsEnabled()) {
+						filing = pollNextFcaFiling(fcaQueue, inFlight, failedThisRun);
+						if (filing == null && !fcaExhausted) {
+							int fetchLimit = batchSize + inFlight.size() + failedThisRun.size();
+							List<Filing> fetchedFca = databaseManager.getFilingsNeedingMetadata(
+									RegistryCode.FCA,
+									fetchLimit
+							);
+							for (Filing candidate : fetchedFca) {
+								UUID id = candidate.getFilingId();
+								if (!inFlight.contains(id) && !failedThisRun.contains(id)) {
+									fcaQueue.add(candidate);
+								}
 							}
+							if (fetchedFca.size() < fetchLimit) {
+								fcaExhausted = true;
+							}
+							filing = fcaQueue.poll();
 						}
-						if (fetchedFca.size() < fetchLimit) {
-							fcaExhausted = true;
-						}
-						filing = fcaQueue.poll();
+					} else {
+						fcaQueue.clear();
+						fcaExhausted = true;
 					}
 				}
 				if (filing == null) {
@@ -624,7 +639,9 @@ public class IndexerImpl implements Indexer {
 			return;
 		}
 		LOG.info("Starting to queue jobs.");
-		List<Filing> filings = databaseManager.getFilingsByStatus(FilingStatus.PENDING);
+		List<Filing> filings = databaseManager.isFcaFilingsEnabled()
+				? databaseManager.getFilingsByStatus(FilingStatus.PENDING)
+				: databaseManager.getFilingsByStatus(FilingStatus.PENDING, RegistryCode.COMPANIES_HOUSE);
 		LOG.info("Pending filings: {}", filings.size());
 		queueManager.addJobs(filings, (Filing filing) -> {
 			databaseManager.updateFilingStatus(filing.getFilingId(), FilingStatus.QUEUED.toString());

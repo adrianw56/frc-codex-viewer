@@ -150,6 +150,10 @@ public class UploadIndexerImpl implements UploadIndexer {
 		LocalDateTime filingDate = parseDate(row[column++]);
 		LocalDateTime documentDate = parseDate(row[column++]);
 
+		if (registryCode == RegistryCode.FCA && !this.databaseManager.isFcaFilingsEnabled()) {
+			LOG.info("Skipping FCA filing from CSV because FCA filings are disabled: {}", externalFilingId);
+			return false;
+		}
 		if (this.databaseManager.filingExists(registryCode.getCode(), externalFilingId)) {
 			LOG.debug("Skipping existing filing: {}", externalFilingId);
 			return false;

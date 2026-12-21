@@ -166,6 +166,10 @@ public class HomeController {
 			HttpServletRequest request
 	) throws Exception {
 		ModelAndView model = new ModelAndView("index");
+		boolean fcaFilingsEnabled = databaseManager.isFcaFilingsEnabled();
+		if (!fcaFilingsEnabled && (searchFilingsRequest.getRegistryCode() == null || searchFilingsRequest.getRegistryCode().isEmpty())) {
+			searchFilingsRequest.setRegistryCode(RegistryCode.COMPANIES_HOUSE.getCode());
+		}
 		Map<String, Boolean> searchFieldSettings = databaseManager.getSearchFieldSettings();
 		boolean anyAdvancedSearchEnabled = searchFieldSettings.values().stream().anyMatch(Boolean.TRUE::equals);
 
@@ -280,6 +284,7 @@ public class HomeController {
 		model.addObject("anyAdvancedSearchEnabled", anyAdvancedSearchEnabled);
 		model.addObject("advancedSearchOpen", advancedSearchOpen);
 		model.addObject("fieldOptions", fieldOptions);
+		model.addObject("fcaFilingsEnabled", fcaFilingsEnabled);
 		return model;
 	}
 
@@ -323,6 +328,10 @@ public class HomeController {
 			HttpServletRequest request
 	) {
 		LOG.info("[ANALYTICS] EXPORT_CSV");
+		boolean fcaFilingsEnabled = databaseManager.isFcaFilingsEnabled();
+		if (!fcaFilingsEnabled && (searchFilingsRequest.getRegistryCode() == null || searchFilingsRequest.getRegistryCode().isEmpty())) {
+			searchFilingsRequest.setRegistryCode(RegistryCode.COMPANIES_HOUSE.getCode());
+		}
 		Map<String, Boolean> searchFieldSettings = databaseManager.getSearchFieldSettings();
 		boolean documentDateEnabled = Boolean.TRUE.equals(searchFieldSettings.get(SearchFieldKey.DOCUMENT_DATE.getKey()));
 		try {

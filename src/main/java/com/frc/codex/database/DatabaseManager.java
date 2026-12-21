@@ -55,6 +55,8 @@ public interface DatabaseManager {
 	void updateSearchFieldSettings(Map<String, Boolean> settings);
 	LocalArchiveSettings getLocalArchiveSettings();
 	void updateLocalArchiveSettings(LocalArchiveSettings settings);
+	boolean isFcaFilingsEnabled();
+	void setFcaFilingsEnabled(boolean enabled);
 	List<Filing> searchFilings(SearchFilingsRequest searchFilingsRequest);
 	void updateFilingStatus(UUID filingId, String status);
 	void updateLastStreamEventReceivedDate(Instant receivedDate);

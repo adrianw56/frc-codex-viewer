@@ -216,6 +216,10 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	public UUID createFiling(NewFilingRequest newFilingRequest) {
 		UUID filingId;
 		try (Connection connection = getInitializedConnection(false)) {
+			if (RegistryCode.FCA.getCode().equalsIgnoreCase(newFilingRequest.getRegistryCode())
+					&& !isFcaFilingsEnabled(connection)) {
+				throw new IllegalStateException("Cannot create FCA filing while FCA filings are disabled.");
+			}
 			String sql = "INSERT INTO filings " +
 					"(status, registry_code, format, download_url, external_filing_id, external_view_url, document_date, filing_date, stream_timepoint, company_name, company_number) " +
 					"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ? ,?)";
@@ -460,9 +464,15 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 
 	public List<Filing> getFilingsByStatus(FilingStatus status) {
 		try (Connection connection = getInitializedConnection(true)) {
-			String sql = "SELECT * FROM filings WHERE status = ?";
+			boolean fcaEnabled = isFcaFilingsEnabled(connection);
+			String sql = fcaEnabled
+					? "SELECT * FROM filings WHERE status = ?"
+					: "SELECT * FROM filings WHERE status = ? AND registry_code != ?";
 			PreparedStatement statement = connection.prepareStatement(sql);
 			statement.setString(1, status.toString());
+			if (!fcaEnabled) {
+				statement.setString(2, RegistryCode.FCA.getCode());
+			}
 			ResultSet resultSet = statement.executeQuery();
 			return getFilings(resultSet);
 		} catch (SQLException e) {
@@ -833,6 +843,9 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 
 	public List<Filing> getFilingsNeedingMetadata(RegistryCode registryCode, int limit) {
 		try (Connection connection = getInitializedConnection(true)) {
+			if (registryCode == RegistryCode.FCA && !isFcaFilingsEnabled(connection)) {
+				return List.of();
+			}
 			String sql = "SELECT * FROM filings " +
 					"WHERE registry_code = ? " +
 					"AND status != ? " +
@@ -875,15 +888,20 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 
 	public int resetAllFilings() {
 		try (Connection connection = getInitializedConnection(false)) {
+			boolean fcaEnabled = isFcaFilingsEnabled(connection);
 			String sql = "UPDATE filings SET " +
 					"status = 'pending', error = NULL, logs = NULL, " +
 					"stub_viewer_url = NULL, oim_directory = NULL, " +
 					"entity_dormant = NULL, accounting_standards_applied = NULL, " +
 					"accounts_status_audited_or_unaudited = NULL, accounts_type = NULL, " +
 					"legal_form_entity = NULL, metadata_indexed_at = NULL " +
-					"WHERE status != ?";
+					"WHERE status != ?" +
+					(fcaEnabled ? "" : " AND registry_code != ?");
 			PreparedStatement statement = connection.prepareStatement(sql);
 			statement.setString(1, FilingStatus.DELETED.toString());
+			if (!fcaEnabled) {
+				statement.setString(2, RegistryCode.FCA.getCode());
+			}
 			int affectedRows = statement.executeUpdate();
 			connection.commit();
 			return affectedRows;
@@ -916,6 +934,7 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 
 	public List<IndexedFieldStats> getIndexedFieldStats() {
 		try (Connection connection = getInitializedConnection(true)) {
+			boolean fcaEnabled = isFcaFilingsEnabled(connection);
 			String sql = "SELECT " +
 					"COUNT(*) AS total_count, " +
 					"COUNT(filing_date) AS filing_date_count, " +
@@ -925,9 +944,13 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 					"COUNT(NULLIF(accounts_status_audited_or_unaudited, '')) AS accounts_status_audited_or_unaudited_count, " +
 					"COUNT(NULLIF(accounts_type, '')) AS accounts_type_count, " +
 					"COUNT(NULLIF(legal_form_entity, '')) AS legal_form_entity_count " +
-					"FROM filings WHERE status != ?";
+					"FROM filings WHERE status != ?" +
+					(fcaEnabled ? "" : " AND registry_code != ?");
 			PreparedStatement statement = connection.prepareStatement(sql);
 			statement.setString(1, FilingStatus.DELETED.toString());
+			if (!fcaEnabled) {
+				statement.setString(2, RegistryCode.FCA.getCode());
+			}
 			ResultSet resultSet = statement.executeQuery();
 			if (!resultSet.next()) {
 				return List.of();
@@ -1023,6 +1046,40 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		}
 	}
 
+	public boolean isFcaFilingsEnabled() {
+		try (Connection connection = getInitializedConnection(true)) {
+			return isFcaFilingsEnabled(connection);
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	private boolean isFcaFilingsEnabled(Connection connection) throws SQLException {
+		String sql = "SELECT enabled FROM fca_settings WHERE id = 1";
+		try (PreparedStatement statement = connection.prepareStatement(sql);
+				ResultSet resultSet = statement.executeQuery()) {
+			if (resultSet.next()) {
+				return resultSet.getBoolean("enabled");
+			}
+		}
+		return true;
+	}
+
+	public void setFcaFilingsEnabled(boolean enabled) {
+		try (Connection connection = getInitializedConnection(false)) {
+			String sql = "INSERT INTO fca_settings (id, enabled) VALUES (1, ?) " +
+					"ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled";
+			try (PreparedStatement statement = connection.prepareStatement(sql)) {
+				statement.setBoolean(1, enabled);
+				statement.executeUpdate();
+			}
+			connection.commit();
+			clearCompanyNumberCache();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
 	public boolean companyNumberExists(String companyNumber) {
 		if (companyNumber == null) {
 			return false;
@@ -1035,16 +1092,22 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			// Contains a space or does not contain a numeric digit
 			return false;
 		}
-		if (companyNumberCache.contains(companyNumber)) {
+		if (isInCompanyNumberCache(companyNumber)) {
 			// Cached set of known company numbers contains the company number
 			return true;
 		}
 		// Could be a company number that is not in the cache, check the database
 		// and add it to the cache if it exists.
-		String sql = "SELECT EXISTS (SELECT 1 FROM filings WHERE company_number = ?);";
 		try (Connection connection = getInitializedConnection(true)) {
+			boolean fcaEnabled = isFcaFilingsEnabled(connection);
+			String sql = fcaEnabled
+					? "SELECT EXISTS (SELECT 1 FROM filings WHERE company_number = ?);"
+					: "SELECT EXISTS (SELECT 1 FROM filings WHERE company_number = ? AND registry_code != ?);";
 			try (PreparedStatement statement = connection.prepareStatement(sql)) {
 				statement.setString(1, companyNumber);
+				if (!fcaEnabled) {
+					statement.setString(2, RegistryCode.FCA.getCode());
+				}
 				try (ResultSet resultSet = statement.executeQuery()) {
 					if (resultSet.next()) {
 						if (resultSet.getBoolean(1)) {
@@ -1059,6 +1122,14 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			return false;
 		}
 		return false;
+	}
+
+	private synchronized boolean isInCompanyNumberCache(String companyNumber) {
+		return companyNumberCache.contains(companyNumber);
+	}
+
+	private synchronized void clearCompanyNumberCache() {
+		companyNumberCache.clear();
 	}
 
 	private synchronized void addToCompanyNumberCache(String companyNumber) {
@@ -1147,6 +1218,10 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		} else {
 			conditions.add("status != ?");
 			parameters.add(FilingStatus.DELETED.toString());
+		}
+		if (!isFcaFilingsEnabled(connection)) {
+			conditions.add("registry_code != ?");
+			parameters.add(RegistryCode.FCA.getCode());
 		}
 		if (!StringUtils.isEmpty(searchFilingsRequest.getRegistryCode())) {
 			conditions.add("registry_code = ?");

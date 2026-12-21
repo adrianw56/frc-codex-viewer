@@ -10,12 +10,14 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -39,6 +41,7 @@ import com.frc.codex.clients.companieshouse.CompaniesHouseHistoryClient;
 import com.frc.codex.clients.companieshouse.CompaniesHouseStreamIndexer;
 import com.frc.codex.clients.companieshouse.CompaniesHouseStreamListener;
 import com.frc.codex.clients.fca.FcaClient;
+import com.frc.codex.clients.fca.FcaFiling;
 import com.frc.codex.database.DatabaseManager;
 import com.frc.codex.indexer.LambdaManager;
 import com.frc.codex.indexer.MetricManager;
@@ -48,7 +51,9 @@ import com.frc.codex.model.Company;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingPayload;
 import com.frc.codex.model.FilingResultRequest;
+import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.LocalArchiveSettings;
+import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.RegistryCode;
 import com.frc.codex.model.companieshouse.CompaniesHouseArchive;
 import com.frc.codex.properties.FilingIndexProperties;
@@ -116,6 +121,7 @@ class IndexerImplTest {
 	@Test
 	void preprocessFcaViaLambda_doesNotSubmitDuplicatesAndTerminatesOnFailure() throws Exception {
 		when(properties.lambdaPreprocessingConcurrency()).thenReturn(3);
+		when(databaseManager.isFcaFilingsEnabled()).thenReturn(true);
 
 		Filing ch1 = filing("00000000-0000-0000-0000-000000000001", RegistryCode.COMPANIES_HOUSE);
 		Filing ch2 = filing("00000000-0000-0000-0000-000000000002", RegistryCode.COMPANIES_HOUSE);
@@ -172,6 +178,7 @@ class IndexerImplTest {
 	@Test
 	void preprocessFcaViaLambda_doesNotApplyUnsuccessfulMetadataResult() throws Exception {
 		when(properties.lambdaPreprocessingConcurrency()).thenReturn(1);
+		when(databaseManager.isFcaFilingsEnabled()).thenReturn(true);
 		Filing ch1 = filing("00000000-0000-0000-0000-000000000010", RegistryCode.COMPANIES_HOUSE);
 
 		when(databaseManager.getFilingsNeedingMetadata(eq(RegistryCode.COMPANIES_HOUSE), anyInt()))
@@ -339,5 +346,89 @@ class IndexerImplTest {
 
 		verify(databaseManager, times(1)).createCompany(any(Company.class));
 		verify(databaseManager, times(1)).createCompaniesHouseArchive(any(CompaniesHouseArchive.class));
+	}
+
+	@Test
+	void indexFca_skipsApiCallsAndDatabaseWritesWhenDisabled() {
+		when(databaseManager.isFcaFilingsEnabled()).thenReturn(false);
+
+		indexer.indexFca();
+
+		verifyNoInteractions(fcaClient);
+		verify(databaseManager, never()).getLatestFcaFilingDate(any());
+		verify(databaseManager, never()).createFiling(any(NewFilingRequest.class));
+	}
+
+	@Test
+	void indexFca_fetchesAndCreatesFilingsWhenEnabled() {
+		when(databaseManager.isFcaFilingsEnabled()).thenReturn(true);
+		when(properties.filingLimitFca()).thenReturn(-1);
+		when(databaseManager.checkRegistryLimit(RegistryCode.FCA, -1)).thenReturn(false);
+		when(properties.fcaPastDays()).thenReturn(7);
+		LocalDateTime latestDate = LocalDateTime.of(2026, 1, 10, 0, 0);
+		when(databaseManager.getLatestFcaFilingDate(any())).thenReturn(latestDate);
+
+		FcaFiling fcaFiling = new FcaFiling(
+				"ACME PLC",
+				LocalDateTime.of(2025, 12, 31, 0, 0),
+				"https://data.fca.org.uk/filing.zip",
+				"filing.zip",
+				"https://data.fca.org.uk/info.html",
+				"5493001KJTIIGC8Y1R12",
+				"seq-123",
+				LocalDateTime.of(2026, 1, 12, 0, 0)
+		);
+		when(fcaClient.fetchAllSinceDate(latestDate.minusDays(7))).thenReturn(List.of(fcaFiling));
+		when(databaseManager.filingExists("FCA", "seq-123")).thenReturn(false);
+		when(databaseManager.createFiling(any(NewFilingRequest.class))).thenReturn(UUID.randomUUID());
+
+		indexer.indexFca();
+
+		verify(fcaClient, times(1)).fetchAllSinceDate(latestDate.minusDays(7));
+		verify(databaseManager, times(1)).createFiling(any(NewFilingRequest.class));
+	}
+
+	@Test
+	void preprocessFcaViaLambda_skipsFcaFilingsWhenDisabled() throws Exception {
+		when(properties.lambdaPreprocessingConcurrency()).thenReturn(2);
+		when(databaseManager.isFcaFilingsEnabled()).thenReturn(false);
+
+		Filing ch1 = filing("00000000-0000-0000-0000-000000000020", RegistryCode.COMPANIES_HOUSE);
+		Set<UUID> indexed = ConcurrentHashMap.newKeySet();
+		when(databaseManager.getFilingsNeedingMetadata(eq(RegistryCode.COMPANIES_HOUSE), anyInt()))
+				.thenAnswer(inv -> List.of(ch1).stream()
+						.filter(f -> !indexed.contains(f.getFilingId()))
+						.toList());
+
+		InvokeResponse okCh1 = InvokeResponse.builder().statusCode(200).payload(SdkBytes.fromUtf8String("ch1")).build();
+		when(lambdaManager.invokeAsync(any(FilingPayload.class))).thenReturn(CompletableFuture.completedFuture(okCh1));
+		when(lambdaManager.parseResult(okCh1)).thenReturn(
+				FilingResultRequest.builder().filingId(ch1.getFilingId()).metadataOnly(true).success(true).build()
+		);
+		doAnswer(inv -> {
+			FilingResultRequest req = inv.getArgument(0);
+			indexed.add(req.getFilingId());
+			return null;
+		}).when(databaseManager).applyFilingResult(any(FilingResultRequest.class));
+
+		indexer.preprocessFcaViaLambda();
+
+		verify(lambdaManager, times(1)).invokeAsync(any(FilingPayload.class));
+		verify(databaseManager, never()).getFilingsNeedingMetadata(eq(RegistryCode.FCA), anyInt());
+	}
+
+	@Test
+	void queueJobs_onlyQueuesCompaniesHouseWhenFcaDisabled() {
+		when(properties.enablePreprocessing()).thenReturn(true);
+		when(databaseManager.isFcaFilingsEnabled()).thenReturn(false);
+		Filing ch1 = filing("00000000-0000-0000-0000-000000000030", RegistryCode.COMPANIES_HOUSE);
+		when(databaseManager.getFilingsByStatus(FilingStatus.PENDING, RegistryCode.COMPANIES_HOUSE))
+				.thenReturn(List.of(ch1));
+
+		indexer.queueJobs();
+
+		verify(databaseManager, times(1)).getFilingsByStatus(FilingStatus.PENDING, RegistryCode.COMPANIES_HOUSE);
+		verify(databaseManager, never()).getFilingsByStatus(FilingStatus.PENDING);
+		verify(queueManager, times(1)).addJobs(eq(List.of(ch1)), any());
 	}
 }
