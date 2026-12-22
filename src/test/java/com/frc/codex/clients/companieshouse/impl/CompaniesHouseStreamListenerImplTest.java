@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -15,12 +16,14 @@ import static org.mockito.Mockito.when;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -76,7 +79,8 @@ public class CompaniesHouseStreamListenerImplTest {
 	}
 
 	@Test
-	public void run_persistsTheFirstReceiptThenThrottles() throws Exception {
+	@SuppressWarnings("unchecked")
+	public void run_persistsTheFirstReceiptThenThrottlesAndBatchesInserts() throws Exception {
 		when(databaseManager.getLastStreamEventReceivedDate())
 				.thenReturn(Instant.now().minus(Duration.ofHours(1)));
 		listener.postConstruct();
@@ -84,7 +88,32 @@ public class CompaniesHouseStreamListenerImplTest {
 
 		listener.run(() -> true);
 
-		verify(databaseManager, times(2)).createStreamEvent(any(Long.class), any(String.class));
+		ArgumentCaptor<List<Map.Entry<Long, String>>> captor = ArgumentCaptor.forClass(List.class);
+		verify(databaseManager, times(1)).createStreamEvents(captor.capture());
+		assertEquals(2, captor.getValue().size());
+		verify(databaseManager, times(1)).updateLastStreamEventReceivedDate(any(Instant.class));
+	}
+
+	@Test
+	public void run_filtersExcludedCategoriesAndDeletedEventsBeforePersisting() throws Exception {
+		when(databaseManager.getLastStreamEventReceivedDate())
+				.thenReturn(Instant.now().minus(Duration.ofHours(1)));
+		when(companiesHouseClient.excludeCategory("confirmation-statement")).thenReturn(true);
+		when(companiesHouseClient.excludeCategory("accounts")).thenReturn(false);
+		listener.postConstruct();
+		streamJson(List.of(
+				"{\"resource_kind\":\"filing-history\",\"event\":{\"timepoint\":1,\"type\":\"changed\"},\"data\":{\"category\":\"confirmation-statement\"}}",
+				"{\"resource_kind\":\"filing-history\",\"event\":{\"timepoint\":2,\"type\":\"deleted\"},\"data\":{\"category\":\"accounts\"}}",
+				"{\"resource_kind\":\"filing-history\",\"event\":{\"timepoint\":3,\"type\":\"changed\"},\"data\":{\"category\":\"accounts\"}}"
+		));
+
+		listener.run(() -> true);
+
+		verify(databaseManager, never()).createStreamEvents(anyList());
+		verify(databaseManager, times(1)).createStreamEvent(
+				3L,
+				"{\"resource_kind\":\"filing-history\",\"event\":{\"timepoint\":3,\"type\":\"changed\"},\"data\":{\"category\":\"accounts\"}}"
+		);
 		verify(databaseManager, times(1)).updateLastStreamEventReceivedDate(any(Instant.class));
 	}
 

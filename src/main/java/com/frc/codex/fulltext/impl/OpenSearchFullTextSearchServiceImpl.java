@@ -26,6 +26,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import com.frc.codex.database.DatabaseManager;
+import com.frc.codex.fulltext.FullTextExportPage;
 import com.frc.codex.fulltext.FullTextHit;
 import com.frc.codex.fulltext.FullTextSearchException;
 import com.frc.codex.fulltext.FullTextSearchResult;
@@ -357,6 +358,105 @@ public class OpenSearchFullTextSearchServiceImpl implements FullTextSearchServic
 			);
 		}
 		return parseSearchResponse(response.body());
+	}
+
+	@Override
+	public FullTextExportPage searchForExport(
+			SearchFilingsRequest request,
+			boolean fcaFilingsEnabled,
+			Map<String, Boolean> searchFieldSettings,
+			ImportCutoffSettings importCutoffSettings,
+			List<Object> searchAfter,
+			int batchSize
+	) {
+		if (!isConfigured() || request == null || !request.hasFullTextQuery()) {
+			return FullTextExportPage.empty();
+		}
+		ensureIndexExists();
+		Map<String, Object> queryBody = buildExportRequestBody(
+				request,
+				fcaFilingsEnabled,
+				searchFieldSettings,
+				importCutoffSettings,
+				searchAfter,
+				batchSize
+		);
+		String jsonBody = OBJECT_MAPPER.writeValueAsString(queryBody);
+		String path = "/" + encodeSegment(indexName) + "/_search";
+		HttpResponse<String> response = sendRequest("POST", path, jsonBody, REQUEST_TIMEOUT);
+		if (response.statusCode() == 404) {
+			indexVerified = false;
+			return FullTextExportPage.empty();
+		}
+		if (response.statusCode() < 200 || response.statusCode() >= 300) {
+			throw new FullTextSearchException(
+					"OpenSearch export query failed with HTTP " + response.statusCode() + ": " + response.body()
+			);
+		}
+		return parseExportResponse(response.body());
+	}
+
+	Map<String, Object> buildExportRequestBody(
+			SearchFilingsRequest request,
+			boolean fcaFilingsEnabled,
+			Map<String, Boolean> searchFieldSettings,
+			ImportCutoffSettings importCutoffSettings,
+			List<Object> searchAfter,
+			int batchSize
+	) {
+		Map<String, Object> body = buildSearchRequestBody(
+				request,
+				fcaFilingsEnabled,
+				searchFieldSettings,
+				importCutoffSettings
+		);
+		body.remove("highlight");
+		body.remove("from");
+		body.put("track_total_hits", false);
+		body.put("size", Math.max(1, batchSize));
+		if (searchAfter != null && !searchAfter.isEmpty()) {
+			body.put("search_after", searchAfter);
+		}
+		return body;
+	}
+
+	FullTextExportPage parseExportResponse(String responseBody) {
+		JsonNode root = OBJECT_MAPPER.readTree(responseBody);
+		JsonNode hitArray = root.path("hits").path("hits");
+		if (!hitArray.isArray() || hitArray.isEmpty()) {
+			return FullTextExportPage.empty();
+		}
+		List<UUID> ids = new ArrayList<>(hitArray.size());
+		List<Object> lastSortValues = null;
+		for (JsonNode hit : hitArray) {
+			String idStr = hit.path("_id").asText(null);
+			if (idStr != null && !idStr.isBlank()) {
+				try {
+					ids.add(UUID.fromString(idStr));
+				} catch (IllegalArgumentException ignored) {
+					// Skip malformed IDs
+				}
+			}
+			JsonNode sortNode = hit.path("sort");
+			if (sortNode.isArray() && !sortNode.isEmpty()) {
+				List<Object> values = new ArrayList<>(sortNode.size());
+				for (JsonNode val : sortNode) {
+					if (val.isNull()) {
+						values.add(null);
+					} else if (val.isIntegralNumber()) {
+						values.add(val.longValue());
+					} else if (val.isFloatingPointNumber()) {
+						values.add(val.doubleValue());
+					} else if (val.isBoolean()) {
+						values.add(val.booleanValue());
+					} else {
+						values.add(val.asText());
+					}
+				}
+				lastSortValues = values;
+			}
+		}
+		return new FullTextExportPage(ids, lastSortValues);
 	}
 
 	Map<String, Object> buildSearchRequestBody(

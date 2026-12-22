@@ -1,6 +1,7 @@
 package com.frc.codex.clients.companieshouse.impl;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -191,53 +192,75 @@ public class CompaniesHouseStreamIndexerImpl implements CompaniesHouseStreamInde
 		return companiesHouseSessionStartTimepoint != null;
 	}
 
+	private static final int DELETE_BATCH_SIZE = 50;
+
+	private void flushDeletes(List<UUID> pendingDeletes) {
+		if (pendingDeletes.isEmpty()) {
+			return;
+		}
+		if (pendingDeletes.size() == 1) {
+			databaseManager.deleteStreamEvent(pendingDeletes.get(0));
+		} else {
+			databaseManager.deleteStreamEvents(List.copyOf(pendingDeletes));
+		}
+		pendingDeletes.clear();
+	}
+
 	public void run(Supplier<Boolean> continueCallback) {
 		if (!continueCallback.get()) {
 			return;
 		}
 		LOG.info("Starting Companies House stream indexing at {}", System.currentTimeMillis() / 1000);
 		List<StreamEvent> streamEvents = this.databaseManager.getStreamEvents(companiesHouseStreamIndexerBatchSize);
-		for (StreamEvent streamEvent : streamEvents) {
-			if (!continueCallback.get()) {
-				break;
-			}
-
-			CompaniesHouseFiling companiesHouseFiling;
-			try {
-				companiesHouseFiling = companiesHouseClient.parseStreamedFiling(streamEvent.getJson());
-			} catch (Exception e) {
-				// Parsing failed, skip this event.
-				// Note that this event will attempt processing again in the next batch, so
-				// the underlying issue should be addressed promptly, otherwise indexing
-				// progress will slow as each batch fills in with events that can't be parsed.
-				// If this ends up being problematic, we can make a change here to delete
-				// these stream events.
-				LOG.error("Failed to parse CH filing stream event: {}", streamEvent.getStreamEventId(), e);
-				continue;
-			}
-
-			long timepoint;
-			try {
-				timepoint = handleFilingStreamEvent(companiesHouseFiling);
-				databaseManager.deleteStreamEvent(streamEvent.getStreamEventId());
-			} catch (RateLimitException e) {
-				LOG.warn("Rate limit exceeded while streaming CH filings. Resuming later.", e);
-				break;
-			} catch (HttpStatusCodeException e) {
-				if (e.getStatusCode().is5xxServerError()) {
-					LOG.warn("Companies House API responded with a 5xx server error.", e);
-					return;
+		List<UUID> pendingDeletes = new ArrayList<>(DELETE_BATCH_SIZE);
+		try {
+			for (StreamEvent streamEvent : streamEvents) {
+				if (!continueCallback.get()) {
+					break;
 				}
-				throw e;
-			} catch (Exception e) {
-				LOG.error("Failed to handle CH filing stream event: {}", streamEvent.getStreamEventId(), e);
-				break;
-			}
 
-			if (companiesHouseSessionStartTimepoint == null) {
-				companiesHouseSessionStartTimepoint = timepoint;
+				CompaniesHouseFiling companiesHouseFiling;
+				try {
+					companiesHouseFiling = companiesHouseClient.parseStreamedFiling(streamEvent.getJson());
+				} catch (Exception e) {
+					// Parsing failed, skip this event.
+					// Note that this event will attempt processing again in the next batch, so
+					// the underlying issue should be addressed promptly, otherwise indexing
+					// progress will slow as each batch fills in with events that can't be parsed.
+					// If this ends up being problematic, we can make a change here to delete
+					// these stream events.
+					LOG.error("Failed to parse CH filing stream event: {}", streamEvent.getStreamEventId(), e);
+					continue;
+				}
+
+				long timepoint;
+				try {
+					timepoint = handleFilingStreamEvent(companiesHouseFiling);
+					pendingDeletes.add(streamEvent.getStreamEventId());
+					if (pendingDeletes.size() >= DELETE_BATCH_SIZE) {
+						flushDeletes(pendingDeletes);
+					}
+				} catch (RateLimitException e) {
+					LOG.warn("Rate limit exceeded while streaming CH filings. Resuming later.", e);
+					break;
+				} catch (HttpStatusCodeException e) {
+					if (e.getStatusCode().is5xxServerError()) {
+						LOG.warn("Companies House API responded with a 5xx server error.", e);
+						return;
+					}
+					throw e;
+				} catch (Exception e) {
+					LOG.error("Failed to handle CH filing stream event: {}", streamEvent.getStreamEventId(), e);
+					break;
+				}
+
+				if (companiesHouseSessionStartTimepoint == null) {
+					companiesHouseSessionStartTimepoint = timepoint;
+				}
+				companiesHouseSessionLatestTimepoint = timepoint;
 			}
-			companiesHouseSessionLatestTimepoint = timepoint;
+		} finally {
+			flushDeletes(pendingDeletes);
 		}
 	}
 }

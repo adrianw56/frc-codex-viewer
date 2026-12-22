@@ -15,6 +15,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.frc.codex.database.DatabaseManager;
+import com.frc.codex.fulltext.FullTextExportPage;
 import com.frc.codex.fulltext.FullTextSearchResult;
 import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.SearchFieldKey;
@@ -176,5 +177,59 @@ class OpenSearchFullTextSearchServiceImplTest {
 				.contains("&hellip;");
 		assertThat(result.hits().get(1).filingId()).isEqualTo(id2);
 		assertThat(result.hits().get(1).snippetHtml()).isNull();
+	}
+
+	@Test
+	void buildExportRequestBodyOmitsHighlightAndUsesSearchAfter() throws Exception {
+		SearchFilingsRequest req = new SearchFilingsRequest();
+		req.setFullTextQuery("climate");
+		req.setFullTextSort(SearchFilingsRequest.FULL_TEXT_SORT_DATE);
+
+		Map<String, Object> body = service.buildExportRequestBody(
+				req,
+				true,
+				Map.of(),
+				ImportCutoffSettings.disabled(),
+				List.of(1700000000000L, 1.5d, "11111111-1111-1111-1111-111111111111"),
+				500
+		);
+		JsonNode root = OBJECT_MAPPER.readTree(OBJECT_MAPPER.writeValueAsString(body));
+
+		assertThat(root.has("highlight")).isFalse();
+		assertThat(root.has("from")).isFalse();
+		assertThat(root.path("track_total_hits").asBoolean()).isFalse();
+		assertThat(root.path("size").asInt()).isEqualTo(500);
+		assertThat(root.path("search_after").size()).isEqualTo(3);
+	}
+
+	@Test
+	void parseExportResponseExtractsIdsAndSortCursor() {
+		String responseJson = """
+				{
+				  "hits": {
+				    "hits": [
+				      {
+				        "_id": "11111111-1111-1111-1111-111111111111",
+				        "sort": [1735689600000, 2.5, "11111111-1111-1111-1111-111111111111"]
+				      },
+				      {
+				        "_id": "22222222-2222-2222-2222-222222222222",
+				        "sort": [1735603200000, 1.25, "22222222-2222-2222-2222-222222222222"]
+				      }
+				    ]
+				  }
+				}
+				""";
+
+		FullTextExportPage page = service.parseExportResponse(responseJson);
+		assertThat(page.filingIds()).containsExactly(
+				UUID.fromString("11111111-1111-1111-1111-111111111111"),
+				UUID.fromString("22222222-2222-2222-2222-222222222222")
+		);
+		assertThat(page.nextSearchAfter()).containsExactly(
+				1735603200000L,
+				1.25d,
+				"22222222-2222-2222-2222-222222222222"
+		);
 	}
 }

@@ -67,6 +67,7 @@ public class LocalArchiveIngester implements AutoCloseable {
 	private final FilingIndexProperties properties;
 	private final int chunkSize;
 	private final ExecutorService parserPool;
+	private final ExecutorService writerPool;
 
 	public enum ArchiveResult {
 		COMPLETED,
@@ -118,6 +119,11 @@ public class LocalArchiveIngester implements AutoCloseable {
 		AtomicInteger threadSeq = new AtomicInteger(1);
 		this.parserPool = Executors.newFixedThreadPool(Math.max(1, workerThreads), r -> {
 			Thread t = new Thread(r, "local-archive-parser-" + threadSeq.getAndIncrement());
+			t.setDaemon(true);
+			return t;
+		});
+		this.writerPool = Executors.newSingleThreadExecutor(r -> {
+			Thread t = new Thread(r, "local-archive-writer");
 			t.setDaemon(true);
 			return t;
 		});
@@ -192,6 +198,8 @@ public class LocalArchiveIngester implements AutoCloseable {
 			Set<String> seenInArchive = new HashSet<>();
 			boolean hitLimit = false;
 			boolean disabledMidRun = false;
+			Boolean openSearchHealthy = null;
+			Future<Integer> pendingWrite = null;
 
 			for (int offset = 0; offset < candidates.size(); offset += chunkSize) {
 				LocalArchiveSettings currentLocalSettings = databaseManager.getLocalArchiveSettings();
@@ -201,7 +209,6 @@ public class LocalArchiveIngester implements AutoCloseable {
 					break;
 				}
 
-				remainingBudget = computeRemainingFilingBudget();
 				if (remainingBudget == 0L) {
 					LOG.info("Reached Companies House filing limit during local archive ingestion of {}; pausing.", filename);
 					hitLimit = true;
@@ -241,9 +248,12 @@ public class LocalArchiveIngester implements AutoCloseable {
 					continue;
 				}
 
-				// Re-check cutoff settings before persisting this chunk
+				// Re-check cutoff settings before persisting this chunk (cached in DatabaseManagerImpl)
 				ImportCutoffSettings currentCutoff = databaseManager.getImportCutoffSettings();
 				boolean extractFullText = fullTextSearchService != null && fullTextSearchService.isEnabled();
+				if (extractFullText && openSearchHealthy == null) {
+					openSearchHealthy = fullTextSearchService.isHealthy();
+				}
 
 				// Read raw entry bytes sequentially from the ZipFile
 				List<RawCandidate> rawCandidates = new ArrayList<>(toIngest.size());
@@ -271,7 +281,8 @@ public class LocalArchiveIngester implements AutoCloseable {
 					continue;
 				}
 
-				// Parse metadata, company name, and optional plain text in parallel
+				// Parse metadata, company name, and optional plain text in parallel while the
+				// previous chunk's DB + OpenSearch bulk write finishes concurrently.
 				List<ParsedCandidate> parsed = parseChunkInParallel(
 						rawCandidates,
 						rootDirectory,
@@ -280,41 +291,23 @@ public class LocalArchiveIngester implements AutoCloseable {
 						extractFullText
 				);
 
+				// Drain previous async write before submitting the next one (bounds in-flight memory to 1 chunk)
+				if (pendingWrite != null) {
+					ingestedCount += awaitWrite(pendingWrite);
+					pendingWrite = null;
+				}
+
 				if (!parsed.isEmpty()) {
-					List<PreIndexedFiling> preIndexedBatch = new ArrayList<>(parsed.size());
-					Map<String, String> plainTextByExternalId = extractFullText ? new HashMap<>(parsed.size()) : Map.of();
-					for (ParsedCandidate p : parsed) {
-						preIndexedBatch.add(p.preIndexedFiling());
-						if (extractFullText && p.plainText() != null) {
-							plainTextByExternalId.put(p.preIndexedFiling().request().getExternalFilingId(), p.plainText());
-						}
+					if (remainingBudget > 0L) {
+						remainingBudget = Math.max(0L, remainingBudget - parsed.size());
 					}
-
-					List<Filing> inserted = databaseManager.createPreIndexedFilings(preIndexedBatch);
-					ingestedCount += inserted.size();
-
-					if (extractFullText && !inserted.isEmpty() && fullTextSearchService.isHealthy()) {
-						Map<Filing, String> toIndex = new LinkedHashMap<>(inserted.size());
-						for (Filing f : inserted) {
-							String text = plainTextByExternalId.get(f.getExternalFilingId());
-							if (text != null) {
-								toIndex.put(f, text);
-							}
-						}
-						if (!toIndex.isEmpty()) {
-							try {
-								Set<UUID> indexedIds = fullTextSearchService.indexFilingsBulk(toIndex);
-								if (!indexedIds.isEmpty()) {
-									databaseManager.markFullTextIndexedBatch(indexedIds);
-								}
-							} catch (Exception e) {
-								LOG.warn(
-										"Bulk full-text indexing failed for chunk in {} (will retry in backfill): {}",
-										filename, e.getMessage()
-								);
-							}
-						}
-					}
+					final boolean shouldIndexOpenSearch = extractFullText && Boolean.TRUE.equals(openSearchHealthy);
+					final List<ParsedCandidate> batchToWrite = parsed;
+					pendingWrite = writerPool.submit(() -> persistAndIndexBatch(
+							batchToWrite,
+							shouldIndexOpenSearch,
+							filename
+					));
 				}
 
 				if (ingestedCount >= nextProgressLogAt) {
@@ -329,6 +322,10 @@ public class LocalArchiveIngester implements AutoCloseable {
 				if (hitLimit) {
 					break;
 				}
+			}
+
+			if (pendingWrite != null) {
+				ingestedCount += awaitWrite(pendingWrite);
 			}
 
 			if (disabledMidRun) {
@@ -484,8 +481,60 @@ public class LocalArchiveIngester implements AutoCloseable {
 		return "local:" + companyNumber + ":" + docDateCompact;
 	}
 
+	private int persistAndIndexBatch(
+			List<ParsedCandidate> parsed,
+			boolean indexOpenSearch,
+			String filename
+	) {
+		List<PreIndexedFiling> preIndexedBatch = new ArrayList<>(parsed.size());
+		Map<String, String> plainTextByExternalId = indexOpenSearch ? new HashMap<>(parsed.size()) : Map.of();
+		for (ParsedCandidate p : parsed) {
+			preIndexedBatch.add(p.preIndexedFiling());
+			if (indexOpenSearch && p.plainText() != null) {
+				plainTextByExternalId.put(p.preIndexedFiling().request().getExternalFilingId(), p.plainText());
+			}
+		}
+
+		List<Filing> inserted = databaseManager.createPreIndexedFilings(preIndexedBatch);
+		if (indexOpenSearch && !inserted.isEmpty()) {
+			Map<Filing, String> toIndex = new LinkedHashMap<>(inserted.size());
+			for (Filing f : inserted) {
+				String text = plainTextByExternalId.get(f.getExternalFilingId());
+				if (text != null) {
+					toIndex.put(f, text);
+				}
+			}
+			if (!toIndex.isEmpty()) {
+				try {
+					Set<UUID> indexedIds = fullTextSearchService.indexFilingsBulk(toIndex);
+					if (!indexedIds.isEmpty()) {
+						databaseManager.markFullTextIndexedBatch(indexedIds);
+					}
+				} catch (Exception e) {
+					LOG.warn(
+							"Bulk full-text indexing failed for chunk in {} (will retry in backfill): {}",
+							filename, e.getMessage()
+					);
+				}
+			}
+		}
+		return inserted.size();
+	}
+
+	private int awaitWrite(Future<Integer> pendingWrite) throws Exception {
+		try {
+			return pendingWrite.get();
+		} catch (ExecutionException e) {
+			if (e.getCause() instanceof Exception ex) {
+				throw ex;
+			}
+			throw new RuntimeException(e.getCause());
+		}
+	}
+
 	@Override
 	public void close() {
 		parserPool.shutdownNow();
+		writerPool.shutdownNow();
 	}
 }

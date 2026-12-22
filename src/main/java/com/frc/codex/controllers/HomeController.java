@@ -34,6 +34,7 @@ import com.frc.codex.model.SearchFieldOption;
 import com.frc.codex.model.SearchFilingsResult;
 import com.frc.codex.properties.FilingIndexProperties;
 import com.frc.codex.database.DatabaseManager;
+import com.frc.codex.fulltext.FullTextExportPage;
 import com.frc.codex.fulltext.FullTextHit;
 import com.frc.codex.fulltext.FullTextSearchException;
 import com.frc.codex.fulltext.FullTextSearchResult;
@@ -437,14 +438,18 @@ public class HomeController {
 
 		searchFilingsRequest.setStatus(null);
 		searchFilingsRequest.setPageSize(EXPORT_BATCH_SIZE);
+		searchFilingsRequest.setPageNumber(1);
+		final FullTextExportPage firstFullTextPage;
 		if (fullTextSearchActive) {
 			try {
-				searchFilingsRequest.setPageNumber(1);
-				fullTextSearchService.search(
+				// Fetch the first batch upfront both to validate OpenSearch availability and to reuse it in the stream.
+				firstFullTextPage = fullTextSearchService.searchForExport(
 						searchFilingsRequest,
 						fcaFilingsEnabled,
 						searchFieldSettings,
-						effectiveCutoffSettings
+						effectiveCutoffSettings,
+						null,
+						EXPORT_BATCH_SIZE
 				);
 			} catch (FullTextSearchException e) {
 				LOG.error("Free text CSV export failed: {}", e.getMessage(), e);
@@ -452,57 +457,47 @@ public class HomeController {
 						.contentType(MediaType.TEXT_PLAIN)
 						.body(out -> out.write("Free text search is temporarily unavailable.".getBytes(StandardCharsets.UTF_8)));
 			}
+		} else {
+			firstFullTextPage = null;
 		}
 		final String baseUrl = ServletUriComponentsBuilder.fromContextPath(request).build().toUriString();
 
 		StreamingResponseBody body = outputStream -> {
 			try (CSVWriter writer = new CSVWriter(new OutputStreamWriter(outputStream, StandardCharsets.UTF_8))) {
 				writer.writeNext(EXPORT_HEADERS, false);
-				int pageNumber = 1;
-				int exportedRows = 0;
-				while (exportedRows < EXPORT_MAX_ROWS) {
-					searchFilingsRequest.setPageNumber(pageNumber);
-					List<Filing> batch;
-					if (fullTextSearchActive) {
-						FullTextSearchResult ftResult = fullTextSearchService.search(
+				if (fullTextSearchActive) {
+					int exportedRows = 0;
+					int pageNumber = 1;
+					FullTextExportPage currentPage = firstFullTextPage;
+					while (exportedRows < EXPORT_MAX_ROWS && currentPage != null && !currentPage.filingIds().isEmpty()) {
+						List<Filing> batch = databaseManager.getFilingsByIds(currentPage.filingIds());
+						for (Filing filing : batch) {
+							if (exportedRows >= EXPORT_MAX_ROWS) {
+								break;
+							}
+							writeExportRow(writer, filing, baseUrl);
+							exportedRows++;
+						}
+						if (currentPage.filingIds().size() < EXPORT_BATCH_SIZE || exportedRows >= EXPORT_MAX_ROWS) {
+							break;
+						}
+						pageNumber++;
+						searchFilingsRequest.setPageNumber(pageNumber);
+						currentPage = fullTextSearchService.searchForExport(
 								searchFilingsRequest,
 								fcaFilingsEnabled,
 								searchFieldSettings,
-								effectiveCutoffSettings
+								effectiveCutoffSettings,
+								currentPage.nextSearchAfter(),
+								EXPORT_BATCH_SIZE
 						);
-						List<UUID> ids = ftResult.hits().stream().map(FullTextHit::filingId).toList();
-						batch = databaseManager.getFilingsByIds(ids);
-					} else {
-						batch = databaseManager.searchFilings(searchFilingsRequest);
 					}
-					if (batch.isEmpty()) {
-						break;
-					}
-					for (Filing filing : batch) {
-						if (exportedRows >= EXPORT_MAX_ROWS) {
-							break;
-						}
-						String viewerPath = filing.getViewerLink();
-						String viewerUrl = baseUrl + (viewerPath.startsWith("/") ? viewerPath : "/" + viewerPath);
-						writer.writeNext(new String[] {
-								sanitizeCsvField(filing.getCompanyName()),
-								sanitizeCsvField(filing.getCompanyNumber()),
-								sanitizeCsvField(displayRegistryName(filing.getRegistryCode())),
-								filing.getDocumentDate() != null ? EXPORT_DATE_FORMAT.format(filing.getDocumentDate()) : "",
-								sanitizeCsvField(filing.displayFilingDate()),
-								sanitizeCsvField(filing.displayEntityDormant()),
-								sanitizeCsvField(filing.displayAccountingStandardsApplied()),
-								sanitizeCsvField(filing.displayAccountsStatusAuditedOrUnaudited()),
-								sanitizeCsvField(filing.displayAccountsType()),
-								sanitizeCsvField(filing.displayLegalFormEntity()),
-								sanitizeCsvField(viewerUrl)
-						}, false);
-						exportedRows++;
-					}
-					if (batch.size() < EXPORT_BATCH_SIZE) {
-						break;
-					}
-					pageNumber++;
+				} else {
+					databaseManager.streamSearchFilings(
+							searchFilingsRequest,
+							EXPORT_MAX_ROWS,
+							filing -> writeExportRow(writer, filing, baseUrl)
+					);
 				}
 				writer.flush();
 			}
@@ -512,6 +507,24 @@ public class HomeController {
 				.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"search-results.csv\"")
 				.contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
 				.body(body);
+	}
+
+	private void writeExportRow(CSVWriter writer, Filing filing, String baseUrl) {
+		String viewerPath = filing.getViewerLink();
+		String viewerUrl = baseUrl + (viewerPath.startsWith("/") ? viewerPath : "/" + viewerPath);
+		writer.writeNext(new String[] {
+				sanitizeCsvField(filing.getCompanyName()),
+				sanitizeCsvField(filing.getCompanyNumber()),
+				sanitizeCsvField(displayRegistryName(filing.getRegistryCode())),
+				filing.getDocumentDate() != null ? EXPORT_DATE_FORMAT.format(filing.getDocumentDate()) : "",
+				sanitizeCsvField(filing.displayFilingDate()),
+				sanitizeCsvField(filing.displayEntityDormant()),
+				sanitizeCsvField(filing.displayAccountingStandardsApplied()),
+				sanitizeCsvField(filing.displayAccountsStatusAuditedOrUnaudited()),
+				sanitizeCsvField(filing.displayAccountsType()),
+				sanitizeCsvField(filing.displayLegalFormEntity()),
+				sanitizeCsvField(viewerUrl)
+		}, false);
 	}
 
 	private String displayRegistryName(String registryCode) {

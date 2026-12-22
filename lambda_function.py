@@ -19,6 +19,22 @@ from processor.processor_options import ProcessorOptions
 
 logger = logging.getLogger(__name__)
 _HTTP_SESSION = requests.Session()
+_PROCESSOR_OPTIONS: ProcessorOptions | None = None
+_PROCESSOR: Processor | None = None
+
+
+def _get_processor() -> tuple[ProcessorOptions, Processor]:
+    global _PROCESSOR_OPTIONS, _PROCESSOR
+    if _PROCESSOR_OPTIONS is None or _PROCESSOR is None:
+        options = ProcessorOptions()
+        _seed_http_cache(options.http_cache_directory)
+        _PROCESSOR_OPTIONS = options
+        _PROCESSOR = Processor(
+            download_manager=MainDownloadManager(options),
+            upload_manager=MainUploadManager(options),
+            worker_factory=MainWorkerFactory(options),
+        )
+    return _PROCESSOR_OPTIONS, _PROCESSOR
 
 
 def _extract_filename(filing_url: str, response: requests.Response) -> str:
@@ -104,13 +120,7 @@ def lambda_handler(event, context):
     if body.get("metadata_only") or body.get("full_text_only"):
         return _run_metadata_only(body)
 
-    processor_options = ProcessorOptions()
-    _seed_http_cache(processor_options.http_cache_directory)
-    processor = Processor(
-        download_manager=MainDownloadManager(processor_options),
-        upload_manager=MainUploadManager(processor_options),
-        worker_factory=MainWorkerFactory(processor_options),
-    )
+    processor_options, processor = _get_processor()
     worker_result = processor.run_from_lambda(event, context)
     result = {
         "ArelleVersion": processor_options.arelle_version,

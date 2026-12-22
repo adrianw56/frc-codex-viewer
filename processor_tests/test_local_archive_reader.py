@@ -4,6 +4,7 @@ import zipfile
 from pathlib import Path
 
 from processor.main.local_archive_reader import (
+    clear_zip_cache,
     is_local_archive_url,
     parse_local_archive_url,
     read_local_archive_entry,
@@ -12,6 +13,9 @@ from processor.main.local_archive_reader import (
 
 
 class TestLocalArchiveReader(unittest.TestCase):
+    def tearDown(self) -> None:
+        clear_zip_cache()
+
     def test_is_local_archive_url(self):
         self.assertTrue(is_local_archive_url("local-archive://foo.zip#bar.html"))
         self.assertFalse(is_local_archive_url("https://example.com/foo.html"))
@@ -32,6 +36,11 @@ class TestLocalArchiveReader(unittest.TestCase):
             data, filename = read_local_archive_entry(uri, base_dir=tmp)
             self.assertEqual(data, b"<html>ok</html>")
             self.assertEqual(filename, "Prod224_2512_00001452_20250331.html")
+
+            # Repeated read hits the cached ZipFile handle
+            data2, filename2 = read_local_archive_entry(uri, base_dir=tmp)
+            self.assertEqual(data2, b"<html>ok</html>")
+            self.assertEqual(filename2, "Prod224_2512_00001452_20250331.html")
 
     def test_rejects_path_traversal(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import javax.sql.DataSource;
 
@@ -35,6 +36,7 @@ import org.springframework.stereotype.Component;
 import org.thymeleaf.util.StringUtils;
 
 import com.frc.codex.database.DatabaseManager;
+import com.frc.codex.model.AdminFilingStats;
 import com.frc.codex.model.Company;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingResultRequest;
@@ -62,14 +64,27 @@ import jakarta.annotation.PostConstruct;
 @Profile("application")
 public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	private static final int COMPANY_NUMBER_CACHE_SIZE = 1_000;
+	private static final long SETTINGS_CACHE_TTL_NANOS = 5_000_000_000L; // 5 seconds
+	private static final int STREAM_FETCH_SIZE = 500;
 	private static final Logger LOG = LoggerFactory.getLogger(DatabaseManagerImpl.class);
 	private static final int MIN_COMPANY_NUMBER_LENGTH = 8; // CRN is 8 characters, LEI is 20 characters
 	public static final Calendar TIMEZONE_UTC = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+
+	private record CachedValue<T>(T value, long expiresAtNanos) {
+		boolean isFresh() {
+			return System.nanoTime() < expiresAtNanos;
+		}
+	}
 
 	private final FilingIndexProperties properties;
 	private final DataSource readDataSource;
 	private final DataSource writeDataSource;
 	private final LinkedHashSet<String> companyNumberCache;
+	private volatile CachedValue<Boolean> fcaFilingsEnabledCache;
+	private volatile CachedValue<Boolean> fullTextSearchEnabledCache;
+	private volatile CachedValue<Map<String, Boolean>> searchFieldSettingsCache;
+	private volatile CachedValue<LocalArchiveSettings> localArchiveSettingsCache;
+	private volatile CachedValue<ImportCutoffSettings> importCutoffSettingsCache;
 
 	public DatabaseManagerImpl(FilingIndexProperties properties) {
 		this.properties = properties;
@@ -392,13 +407,14 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			String sql = "INSERT INTO stream_events (timepoint, json) VALUES (?, ?) " +
 					"ON CONFLICT (timepoint) DO NOTHING " +
 					"RETURNING stream_event_id;";
-			PreparedStatement statement = connection.prepareStatement(sql);
-			int i = 0;
-			statement.setLong(++i, timepoint);
-			statement.setObject(++i, json);
-			try (ResultSet resultSet = statement.executeQuery()) {
-				if (resultSet.next()) {
-					streamEventId = UUID.fromString(resultSet.getString("stream_event_id"));
+			try (PreparedStatement statement = connection.prepareStatement(sql)) {
+				int i = 0;
+				statement.setLong(++i, timepoint);
+				statement.setObject(++i, json);
+				try (ResultSet resultSet = statement.executeQuery()) {
+					if (resultSet.next()) {
+						streamEventId = UUID.fromString(resultSet.getString("stream_event_id"));
+					}
 				}
 			}
 			connection.commit();
@@ -408,14 +424,55 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		return streamEventId;
 	}
 
+	@Override
+	public void createStreamEvents(List<Map.Entry<Long, String>> events) {
+		if (events == null || events.isEmpty()) {
+			return;
+		}
+		try (Connection connection = getInitializedConnection(false)) {
+			String sql = "INSERT INTO stream_events (timepoint, json) VALUES (?, ?) " +
+					"ON CONFLICT (timepoint) DO NOTHING";
+			try (PreparedStatement statement = connection.prepareStatement(sql)) {
+				for (Map.Entry<Long, String> event : events) {
+					statement.setLong(1, event.getKey());
+					statement.setString(2, event.getValue());
+					statement.addBatch();
+				}
+				statement.executeBatch();
+			}
+			connection.commit();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
 	public void deleteStreamEvent(UUID streamEventId) {
 		try (Connection connection = getInitializedConnection(false)) {
 			String sql = "DELETE FROM stream_events WHERE stream_event_id = ?;";
-			PreparedStatement statement = connection.prepareStatement(sql);
-			statement.setObject(1, streamEventId);
-			int affectedRows = statement.executeUpdate();
-			if (affectedRows == 0) {
-				throw new SQLException("Deleting stream event failed, no rows affected.");
+			try (PreparedStatement statement = connection.prepareStatement(sql)) {
+				statement.setObject(1, streamEventId);
+				int affectedRows = statement.executeUpdate();
+				if (affectedRows == 0) {
+					throw new SQLException("Deleting stream event failed, no rows affected.");
+				}
+			}
+			connection.commit();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	@Override
+	public void deleteStreamEvents(Collection<UUID> streamEventIds) {
+		if (streamEventIds == null || streamEventIds.isEmpty()) {
+			return;
+		}
+		try (Connection connection = getInitializedConnection(false)) {
+			String sql = "DELETE FROM stream_events WHERE stream_event_id = ANY(?)";
+			try (PreparedStatement statement = connection.prepareStatement(sql)) {
+				java.sql.Array pgArray = connection.createArrayOf("uuid", streamEventIds.toArray(new UUID[0]));
+				statement.setArray(1, pgArray);
+				statement.executeUpdate();
 			}
 			connection.commit();
 		} catch (SQLException e) {
@@ -888,43 +945,47 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		return new Timestamp(localDateTime.toInstant(ZoneOffset.UTC).toEpochMilli());
 	}
 
+	private Filing mapFiling(ResultSet resultSet) throws SQLException {
+		return Filing.builder()
+				.filingId(resultSet.getString("filing_id"))
+				.discoveredDate(resultSet.getTimestamp("discovered_date"))
+				.status(resultSet.getString("status"))
+				.registryCode(resultSet.getString("registry_code"))
+				.downloadUrl(resultSet.getString("download_url"))
+				.companyNumber(resultSet.getString("company_number"))
+				.companyName(resultSet.getString("company_name"))
+				.externalFilingId(resultSet.getString("external_filing_id"))
+				.externalViewUrl(resultSet.getString("external_view_url"))
+				.filename(resultSet.getString("filename"))
+				.filingType(resultSet.getString("filing_type"))
+				.filingDate(getLocalDateTime(
+						resultSet.getTimestamp("filing_date", TIMEZONE_UTC)
+				))
+				.format(resultSet.getString("format"))
+				.documentDate(getLocalDateTime(
+						resultSet.getTimestamp("document_date", TIMEZONE_UTC)
+				))
+				.entityDormant(getNullableBoolean(resultSet, "entity_dormant"))
+				.accountingStandardsApplied(resultSet.getString("accounting_standards_applied"))
+				.accountsStatusAuditedOrUnaudited(resultSet.getString("accounts_status_audited_or_unaudited"))
+				.accountsType(resultSet.getString("accounts_type"))
+				.legalFormEntity(resultSet.getString("legal_form_entity"))
+				.resultTimestamp(resultSet.getTimestamp("result_timestamp"))
+				.streamTimepoint(resultSet.getLong("stream_timepoint"))
+				.oimDirectory(resultSet.getString("oim_directory"))
+				.stubViewerUrl(resultSet.getString("stub_viewer_url"))
+				.generationVersioning(GenerationVersioning.builder()
+					.arelleVersion(resultSet.getString("generation_arelle_version"))
+					.viewerVersion(resultSet.getString("generation_ixbrl_viewer_version"))
+					.serviceVersion(resultSet.getString("generation_service_version"))
+					.build())
+				.build();
+	}
+
 	private List<Filing> getFilings(ResultSet resultSet) throws SQLException {
 		ImmutableList.Builder<Filing> results = ImmutableList.builder();
 		while (resultSet.next()) {
-			results.add(Filing.builder()
-					.filingId(resultSet.getString("filing_id"))
-					.discoveredDate(resultSet.getTimestamp("discovered_date"))
-					.status(resultSet.getString("status"))
-					.registryCode(resultSet.getString("registry_code"))
-					.downloadUrl(resultSet.getString("download_url"))
-					.companyNumber(resultSet.getString("company_number"))
-					.companyName(resultSet.getString("company_name"))
-					.externalFilingId(resultSet.getString("external_filing_id"))
-					.externalViewUrl(resultSet.getString("external_view_url"))
-					.filename(resultSet.getString("filename"))
-					.filingType(resultSet.getString("filing_type"))
-					.filingDate(getLocalDateTime(
-							resultSet.getTimestamp("filing_date", TIMEZONE_UTC)
-					))
-					.format(resultSet.getString("format"))
-					.documentDate(getLocalDateTime(
-							resultSet.getTimestamp("document_date", TIMEZONE_UTC)
-					))
-					.entityDormant(getNullableBoolean(resultSet, "entity_dormant"))
-					.accountingStandardsApplied(resultSet.getString("accounting_standards_applied"))
-					.accountsStatusAuditedOrUnaudited(resultSet.getString("accounts_status_audited_or_unaudited"))
-					.accountsType(resultSet.getString("accounts_type"))
-					.legalFormEntity(resultSet.getString("legal_form_entity"))
-					.resultTimestamp(resultSet.getTimestamp("result_timestamp"))
-					.streamTimepoint(resultSet.getLong("stream_timepoint"))
-					.oimDirectory(resultSet.getString("oim_directory"))
-					.stubViewerUrl(resultSet.getString("stub_viewer_url"))
-					.generationVersioning(GenerationVersioning.builder()
-						.arelleVersion(resultSet.getString("generation_arelle_version"))
-						.viewerVersion(resultSet.getString("generation_ixbrl_viewer_version"))
-						.serviceVersion(resultSet.getString("generation_service_version"))
-						.build())
-					.build());
+			results.add(mapFiling(resultSet));
 		}
 		return results.build();
 	}
@@ -1273,7 +1334,109 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		}
 	}
 
+	@Override
+	public AdminFilingStats getAdminFilingStats() {
+		try (Connection connection = getInitializedConnection(true)) {
+			boolean fcaEnabled = isFcaFilingsEnabled(connection);
+			ImportCutoffSettings cutoffSettings = getImportCutoffSettings(connection);
+			boolean cutoffActive = cutoffSettings != null && cutoffSettings.isActive();
+
+			String nonDeletedVisibleRegistry = fcaEnabled
+					? "status != ?"
+					: "status != ? AND registry_code != ?";
+
+			String cutoffExcludedExpr = "FALSE";
+			String cutoffIncludedExpr = "TRUE";
+			if (cutoffActive) {
+				if (cutoffSettings.applyToDocumentDate()) {
+					cutoffExcludedExpr = "(filing_date < ? OR document_date < ?)";
+					cutoffIncludedExpr = "((filing_date IS NULL OR filing_date >= ?) AND (document_date IS NULL OR document_date >= ?))";
+				} else {
+					cutoffExcludedExpr = "(filing_date < ?)";
+					cutoffIncludedExpr = "(filing_date IS NULL OR filing_date >= ?)";
+				}
+			}
+
+			String query = "SELECT " +
+					"COUNT(*) FILTER (WHERE is_active) AS total_count, " +
+					"COUNT(filing_date) FILTER (WHERE is_active) AS filing_date_count, " +
+					"COUNT(document_date) FILTER (WHERE is_active) AS document_date_count, " +
+					"COUNT(entity_dormant) FILTER (WHERE is_active) AS entity_dormant_count, " +
+					"COUNT(NULLIF(accounting_standards_applied, '')) FILTER (WHERE is_active) AS accounting_standards_applied_count, " +
+					"COUNT(NULLIF(accounts_status_audited_or_unaudited, '')) FILTER (WHERE is_active) AS accounts_status_audited_or_unaudited_count, " +
+					"COUNT(NULLIF(accounts_type, '')) FILTER (WHERE is_active) AS accounts_type_count, " +
+					"COUNT(NULLIF(legal_form_entity, '')) FILTER (WHERE is_active) AS legal_form_entity_count, " +
+					"COUNT(full_text_indexed_at) FILTER (WHERE is_active) AS full_text_count, " +
+					"COUNT(*) FILTER (WHERE is_cutoff_hidden) AS cutoff_hidden_count, " +
+					"COUNT(*) FILTER (WHERE is_fca) AS fca_count " +
+					"FROM (" +
+					"SELECT filing_date, document_date, entity_dormant, accounting_standards_applied, " +
+					"accounts_status_audited_or_unaudited, accounts_type, legal_form_entity, full_text_indexed_at, " +
+					"(" + nonDeletedVisibleRegistry + " AND " + cutoffIncludedExpr + ") AS is_active, " +
+					"(" + nonDeletedVisibleRegistry + " AND " + cutoffExcludedExpr + ") AS is_cutoff_hidden, " +
+					"(registry_code = ?) AS is_fca " +
+					"FROM filings" +
+					") t";
+
+			List<Object> finalParams = new ArrayList<>();
+			// For is_active: nonDeletedVisibleRegistry + cutoffIncludedExpr
+			finalParams.add(FilingStatus.DELETED.toString());
+			if (!fcaEnabled) {
+				finalParams.add(RegistryCode.FCA.getCode());
+			}
+			if (cutoffActive) {
+				LocalDateTime cutoffStart = cutoffSettings.cutoffStartOfDay();
+				finalParams.add(cutoffStart);
+				if (cutoffSettings.applyToDocumentDate()) {
+					finalParams.add(cutoffStart);
+				}
+			}
+			// For is_cutoff_hidden: nonDeletedVisibleRegistry + cutoffExcludedExpr
+			finalParams.add(FilingStatus.DELETED.toString());
+			if (!fcaEnabled) {
+				finalParams.add(RegistryCode.FCA.getCode());
+			}
+			if (cutoffActive) {
+				LocalDateTime cutoffStart = cutoffSettings.cutoffStartOfDay();
+				finalParams.add(cutoffStart);
+				if (cutoffSettings.applyToDocumentDate()) {
+					finalParams.add(cutoffStart);
+				}
+			}
+			// For is_fca
+			finalParams.add(RegistryCode.FCA.getCode());
+
+			try (PreparedStatement statement = connection.prepareStatement(query)) {
+				bindParameters(statement, finalParams);
+				try (ResultSet resultSet = statement.executeQuery()) {
+					if (!resultSet.next()) {
+						return new AdminFilingStats(List.of(), 0L, 0L, 0L);
+					}
+					long total = resultSet.getLong("total_count");
+					List<IndexedFieldStats> stats = new ArrayList<>();
+					stats.add(new IndexedFieldStats("filingDate", "Filing Date", resultSet.getLong("filing_date_count"), total));
+					for (SearchFieldKey field : SearchFieldKey.values()) {
+						long populated = resultSet.getLong(field.getColumnName() + "_count");
+						stats.add(new IndexedFieldStats(field.getKey(), field.getLabel(), populated, total));
+					}
+					return new AdminFilingStats(
+							stats,
+							resultSet.getLong("fca_count"),
+							resultSet.getLong("full_text_count"),
+							resultSet.getLong("cutoff_hidden_count")
+					);
+				}
+			}
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
 	public Map<String, Boolean> getSearchFieldSettings() {
+		CachedValue<Map<String, Boolean>> cached = searchFieldSettingsCache;
+		if (cached != null && cached.isFresh()) {
+			return cached.value();
+		}
 		try (Connection connection = getInitializedConnection(true)) {
 			return getSearchFieldSettings(connection);
 		} catch (SQLException e) {
@@ -1282,6 +1445,10 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	}
 
 	private Map<String, Boolean> getSearchFieldSettings(Connection connection) throws SQLException {
+		CachedValue<Map<String, Boolean>> cached = searchFieldSettingsCache;
+		if (cached != null && cached.isFresh()) {
+			return cached.value();
+		}
 		Map<String, Boolean> settings = new LinkedHashMap<>();
 		for (SearchFieldKey field : SearchFieldKey.values()) {
 			settings.put(field.getKey(), Boolean.TRUE);
@@ -1296,40 +1463,55 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 				}
 			}
 		}
-		return settings;
+		Map<String, Boolean> immutable = java.util.Collections.unmodifiableMap(settings);
+		searchFieldSettingsCache = new CachedValue<>(immutable, System.nanoTime() + SETTINGS_CACHE_TTL_NANOS);
+		return immutable;
 	}
 
 	public void updateSearchFieldSettings(Map<String, Boolean> settings) {
 		try (Connection connection = getInitializedConnection(false)) {
 			String sql = "INSERT INTO search_field_settings (field_key, enabled) VALUES (?, ?) " +
 					"ON CONFLICT (field_key) DO UPDATE SET enabled = EXCLUDED.enabled";
+			Map<String, Boolean> normalized = new LinkedHashMap<>();
 			try (PreparedStatement statement = connection.prepareStatement(sql)) {
 				for (SearchFieldKey field : SearchFieldKey.values()) {
+					boolean enabled = Boolean.TRUE.equals(settings.get(field.getKey()));
+					normalized.put(field.getKey(), enabled);
 					statement.setString(1, field.getKey());
-					statement.setBoolean(2, Boolean.TRUE.equals(settings.get(field.getKey())));
+					statement.setBoolean(2, enabled);
 					statement.addBatch();
 				}
 				statement.executeBatch();
 			}
 			connection.commit();
+			searchFieldSettingsCache = new CachedValue<>(
+					java.util.Collections.unmodifiableMap(normalized),
+					System.nanoTime() + SETTINGS_CACHE_TTL_NANOS
+			);
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
 		}
 	}
 
 	public LocalArchiveSettings getLocalArchiveSettings() {
+		CachedValue<LocalArchiveSettings> cached = localArchiveSettingsCache;
+		if (cached != null && cached.isFresh()) {
+			return cached.value();
+		}
 		try (Connection connection = getInitializedConnection(true)) {
 			String sql = "SELECT enabled, directory_path FROM local_archive_settings WHERE id = 1";
+			LocalArchiveSettings result = LocalArchiveSettings.disabled();
 			try (PreparedStatement statement = connection.prepareStatement(sql);
 					ResultSet resultSet = statement.executeQuery()) {
 				if (resultSet.next()) {
-					return new LocalArchiveSettings(
+					result = new LocalArchiveSettings(
 							resultSet.getBoolean("enabled"),
 							resultSet.getString("directory_path")
 					);
 				}
 			}
-			return LocalArchiveSettings.disabled();
+			localArchiveSettingsCache = new CachedValue<>(result, System.nanoTime() + SETTINGS_CACHE_TTL_NANOS);
+			return result;
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
 		}
@@ -1346,12 +1528,17 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 				statement.executeUpdate();
 			}
 			connection.commit();
+			localArchiveSettingsCache = new CachedValue<>(toSave, System.nanoTime() + SETTINGS_CACHE_TTL_NANOS);
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
 		}
 	}
 
 	public ImportCutoffSettings getImportCutoffSettings() {
+		CachedValue<ImportCutoffSettings> cached = importCutoffSettingsCache;
+		if (cached != null && cached.isFresh()) {
+			return cached.value();
+		}
 		try (Connection connection = getInitializedConnection(true)) {
 			return getImportCutoffSettings(connection);
 		} catch (SQLException e) {
@@ -1360,17 +1547,23 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	}
 
 	private ImportCutoffSettings getImportCutoffSettings(Connection connection) throws SQLException {
+		CachedValue<ImportCutoffSettings> cached = importCutoffSettingsCache;
+		if (cached != null && cached.isFresh()) {
+			return cached.value();
+		}
 		String sql = "SELECT cutoff_date, apply_to_document_date FROM import_cutoff_settings WHERE id = 1";
+		ImportCutoffSettings result = ImportCutoffSettings.disabled();
 		try (PreparedStatement statement = connection.prepareStatement(sql);
 				ResultSet resultSet = statement.executeQuery()) {
 			if (resultSet.next()) {
 				java.sql.Date sqlDate = resultSet.getDate("cutoff_date");
 				LocalDate cutoffDate = sqlDate == null ? null : sqlDate.toLocalDate();
 				boolean applyToDocumentDate = resultSet.getBoolean("apply_to_document_date");
-				return new ImportCutoffSettings(cutoffDate, applyToDocumentDate);
+				result = new ImportCutoffSettings(cutoffDate, applyToDocumentDate);
 			}
 		}
-		return ImportCutoffSettings.disabled();
+		importCutoffSettingsCache = new CachedValue<>(result, System.nanoTime() + SETTINGS_CACHE_TTL_NANOS);
+		return result;
 	}
 
 	public void updateImportCutoffSettings(ImportCutoffSettings settings) {
@@ -1389,6 +1582,7 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 				statement.executeUpdate();
 			}
 			connection.commit();
+			importCutoffSettingsCache = new CachedValue<>(toSave, System.nanoTime() + SETTINGS_CACHE_TTL_NANOS);
 			clearCompanyNumberCache();
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
@@ -1453,6 +1647,10 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	}
 
 	public boolean isFcaFilingsEnabled() {
+		CachedValue<Boolean> cached = fcaFilingsEnabledCache;
+		if (cached != null && cached.isFresh()) {
+			return cached.value();
+		}
 		try (Connection connection = getInitializedConnection(true)) {
 			return isFcaFilingsEnabled(connection);
 		} catch (SQLException e) {
@@ -1461,14 +1659,20 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	}
 
 	private boolean isFcaFilingsEnabled(Connection connection) throws SQLException {
+		CachedValue<Boolean> cached = fcaFilingsEnabledCache;
+		if (cached != null && cached.isFresh()) {
+			return cached.value();
+		}
 		String sql = "SELECT enabled FROM fca_settings WHERE id = 1";
+		boolean enabled = true;
 		try (PreparedStatement statement = connection.prepareStatement(sql);
 				ResultSet resultSet = statement.executeQuery()) {
 			if (resultSet.next()) {
-				return resultSet.getBoolean("enabled");
+				enabled = resultSet.getBoolean("enabled");
 			}
 		}
-		return true;
+		fcaFilingsEnabledCache = new CachedValue<>(enabled, System.nanoTime() + SETTINGS_CACHE_TTL_NANOS);
+		return enabled;
 	}
 
 	public void setFcaFilingsEnabled(boolean enabled) {
@@ -1480,6 +1684,7 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 				statement.executeUpdate();
 			}
 			connection.commit();
+			fcaFilingsEnabledCache = new CachedValue<>(enabled, System.nanoTime() + SETTINGS_CACHE_TTL_NANOS);
 			clearCompanyNumberCache();
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
@@ -1487,15 +1692,21 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	}
 
 	public boolean isFullTextSearchEnabled() {
+		CachedValue<Boolean> cached = fullTextSearchEnabledCache;
+		if (cached != null && cached.isFresh()) {
+			return cached.value();
+		}
 		try (Connection connection = getInitializedConnection(true)) {
 			String sql = "SELECT enabled FROM full_text_search_settings WHERE id = 1";
+			boolean enabled = false;
 			try (PreparedStatement statement = connection.prepareStatement(sql);
 					ResultSet resultSet = statement.executeQuery()) {
 				if (resultSet.next()) {
-					return resultSet.getBoolean("enabled");
+					enabled = resultSet.getBoolean("enabled");
 				}
 			}
-			return false;
+			fullTextSearchEnabledCache = new CachedValue<>(enabled, System.nanoTime() + SETTINGS_CACHE_TTL_NANOS);
+			return enabled;
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
 		}
@@ -1510,6 +1721,7 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 				statement.executeUpdate();
 			}
 			connection.commit();
+			fullTextSearchEnabledCache = new CachedValue<>(enabled, System.nanoTime() + SETTINGS_CACHE_TTL_NANOS);
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
 		}
@@ -1578,7 +1790,13 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		companyNumberCache.add(companyNumber);
 	}
 
-	private PreparedStatement buildFilingsSearchQuery(Connection connection, SearchFilingsRequest searchFilingsRequest, boolean count) throws SQLException {
+	private PreparedStatement buildFilingsSearchQuery(
+			Connection connection,
+			SearchFilingsRequest searchFilingsRequest,
+			boolean count,
+			Long overrideOffset,
+			Long overrideLimit
+	) throws SQLException {
 		String searchText = searchFilingsRequest.getSearchText();
 		String companyName = null;
 		String companyNumber = null;
@@ -1600,11 +1818,11 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		};
 		if (!StringUtils.isEmpty(companyName)) {
 			if (!count) {
-				selects.add("ts_rank(to_tsvector('english', company_name), query) as rank");
+				selects.add("ts_rank(company_name_tsv, query) as rank");
 				orderBys.add(0, "rank DESC");
 			}
 			queries.add("websearch_to_tsquery('english', ?) query");
-			conditions.add("to_tsvector('english', company_name) @@ query");
+			conditions.add("company_name_tsv @@ query");
 			parameters.add(companyName);
 		}
 		if (!StringUtils.isEmpty(companyNumber)) {
@@ -1688,10 +1906,14 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		if (!count) {
 			sqlBuilder.append(" ORDER BY ");
 			sqlBuilder.append(String.join(", ", orderBys));
-			sqlBuilder.append(" OFFSET ?");
-			parameters.add(Math.max(0, searchFilingsRequest.getOffset()));
+			long offset = overrideOffset != null ? overrideOffset : Math.max(0, searchFilingsRequest.getOffset());
+			long limit = overrideLimit != null ? overrideLimit : Math.max(1, searchFilingsRequest.getLimit());
+			if (offset > 0) {
+				sqlBuilder.append(" OFFSET ?");
+				parameters.add(offset);
+			}
 			sqlBuilder.append(" LIMIT ?;");
-			parameters.add(Math.max(1, searchFilingsRequest.getLimit()));
+			parameters.add(limit);
 		}
 		String sql = sqlBuilder.toString();
 		PreparedStatement statement = connection.prepareStatement(sql);
@@ -1782,19 +2004,42 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	}
 
 	public List<Filing> searchFilings(SearchFilingsRequest searchFilingsRequest) {
-		try (Connection connection = getInitializedConnection(true)) {
-			PreparedStatement statement = buildFilingsSearchQuery(connection, searchFilingsRequest, false);
-			ResultSet resultSet = statement.executeQuery();
+		try (Connection connection = getInitializedConnection(true);
+				PreparedStatement statement = buildFilingsSearchQuery(connection, searchFilingsRequest, false, null, null);
+				ResultSet resultSet = statement.executeQuery()) {
 			return getFilings(resultSet);
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
 		}
 	}
 
+	@Override
+	public void streamSearchFilings(
+			SearchFilingsRequest searchFilingsRequest,
+			int maxRows,
+			Consumer<Filing> consumer
+	) {
+		if (maxRows <= 0) {
+			return;
+		}
+		try (Connection connection = getInitializedConnection(true);
+				PreparedStatement statement = buildFilingsSearchQuery(connection, searchFilingsRequest, false, 0L, (long) maxRows)) {
+			// Auto-commit is false on Hikari connections, so PostgreSQL uses a server-side portal cursor.
+			statement.setFetchSize(STREAM_FETCH_SIZE);
+			try (ResultSet resultSet = statement.executeQuery()) {
+				while (resultSet.next()) {
+					consumer.accept(mapFiling(resultSet));
+				}
+			}
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
 	public long getFilingsCount(SearchFilingsRequest searchFilingsRequest) {
-		try (Connection connection = getInitializedConnection(true)) {
-			PreparedStatement statement = buildFilingsSearchQuery(connection, searchFilingsRequest, true);
-			ResultSet resultSet = statement.executeQuery();
+		try (Connection connection = getInitializedConnection(true);
+				PreparedStatement statement = buildFilingsSearchQuery(connection, searchFilingsRequest, true, null, null);
+				ResultSet resultSet = statement.executeQuery()) {
 			resultSet.next();
 			return resultSet.getLong(1);
 		} catch (SQLException e) {

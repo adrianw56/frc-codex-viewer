@@ -20,6 +20,13 @@ class MainDownloadManager(DownloadManager):
     def __init__(self, processor_options: ProcessorOptions):
         self._processor_options = processor_options
         self._package_urls: list[str] | None = None
+        self._http_session = requests.Session()
+        self._s3_client = None
+
+    def _get_s3_client(self):
+        if self._s3_client is None:
+            self._s3_client = boto3.client("s3")
+        return self._s3_client
 
     def _download_ch_filing(self, filing_id, download_url, directory) -> Path:
         logger.info(
@@ -42,7 +49,7 @@ class MainDownloadManager(DownloadManager):
     def _download_packages(self) -> list[Path]:
         LOCAL_PACKAGES_DIRECTORY.mkdir(parents=True, exist_ok=True)
         bucket_name = self._processor_options.s3_taxonomy_packages_bucket_name
-        s3_client = boto3.client("s3")
+        s3_client = self._get_s3_client()
         response = s3_client.list_objects_v2(Bucket=bucket_name)
         downloaded_paths = []
         for item in response.get("Contents", []):
@@ -64,10 +71,11 @@ class MainDownloadManager(DownloadManager):
         return directory / filename
 
     def _retrieve(self, url: str, auth: tuple[str, str] | None, headers: dict[str, str] | None) -> requests.Response:
-        response = requests.get(
+        response = self._http_session.get(
             url=url,
             auth=auth,
-            headers=headers
+            headers=headers,
+            timeout=60,
         )
         response.raise_for_status()
         return response

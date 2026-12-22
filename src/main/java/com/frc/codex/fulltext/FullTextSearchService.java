@@ -1,6 +1,7 @@
 package com.frc.codex.fulltext;
 
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -47,4 +48,17 @@ public interface FullTextSearchService {
 			Map<String, Boolean> searchFieldSettings,
 			ImportCutoffSettings importCutoffSettings
 	);
+	default FullTextExportPage searchForExport(
+			SearchFilingsRequest request,
+			boolean fcaFilingsEnabled,
+			Map<String, Boolean> searchFieldSettings,
+			ImportCutoffSettings importCutoffSettings,
+			List<Object> searchAfter,
+			int batchSize
+	) {
+		request.setPageSize(batchSize);
+		FullTextSearchResult result = search(request, fcaFilingsEnabled, searchFieldSettings, importCutoffSettings);
+		List<UUID> ids = result.hits().stream().map(FullTextHit::filingId).toList();
+		return new FullTextExportPage(ids, null);
+	}
 }

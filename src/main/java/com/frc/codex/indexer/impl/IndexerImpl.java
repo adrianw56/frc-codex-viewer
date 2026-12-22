@@ -225,7 +225,7 @@ public class IndexerImpl implements Indexer {
 				LOG.info("Cannot listen to Companies House stream. Companies House client is disabled.");
 				return false;
 			}
-			return true;
+			return !databaseManager.checkRegistryLimit(RegistryCode.COMPANIES_HOUSE, properties.filingLimitCompaniesHouse());
 		};
 		companiesHouseStreamListener.run(continueCallback);
 	}

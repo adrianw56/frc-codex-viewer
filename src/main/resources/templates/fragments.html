@@ -35,48 +35,51 @@
     }
 
     const darkModeButton = document.getElementById(darkModeClass);
-    darkModeButton.addEventListener('click', () => {
-      if (htmlElement.classList.contains(darkModeClass)) {
-        htmlElement.classList.remove(darkModeClass);
-        localStorage.setItem(storageKey, lightTheme);
-      } else {
-        htmlElement.classList.add(darkModeClass);
-        localStorage.setItem(storageKey, darkTheme);
-      }
-    });
+    if (darkModeButton) {
+      darkModeButton.addEventListener('click', () => {
+        if (htmlElement.classList.contains(darkModeClass)) {
+          htmlElement.classList.remove(darkModeClass);
+          localStorage.setItem(storageKey, lightTheme);
+        } else {
+          htmlElement.classList.add(darkModeClass);
+          localStorage.setItem(storageKey, darkTheme);
+        }
+      });
+    }
   </script>
   <script type="module" src="/i18next.min.js"></script>
   <script type="module" src="/i18nextBrowserLanguageDetector.min.js"></script>
   <script type="module" th:inline="javascript">
-    const translationResources = /*[[${translations}]]*/ {};
+    const supportedLanguages = /*[[${supportedLanguages}]]*/ ["en"];
     const defaultLang = "en";
-    const supportedLanguages = Object.keys(translationResources).sort((a, b) => {
-      if (a === defaultLang) return -1;
-      if (b === defaultLang) return 1;
-      return a.localeCompare(b);
-    });
-    i18next
-      .use(i18nextBrowserLanguageDetector)
-      .init(
-        {
-          detection: {
-            lookupLocalStorage: "ixbrl-viewer-app-language",
-            order: ["localStorage", "navigator"],
-            supportedLngs: supportedLanguages,
-          },
-          fallbackLng: defaultLang,
-          load: 'languageOnly',
-          resources: translationResources,
-        });
-    
+    const loadedLanguages = new Set();
+
+    async function ensureLanguageLoaded(lang) {
+      if (!lang || loadedLanguages.has(lang)) {
+        return;
+      }
+      const response = await fetch(`/i18n/${encodeURIComponent(lang)}.json`);
+      if (!response.ok) {
+        return;
+      }
+      const namespaces = await response.json();
+      for (const [ns, bundle] of Object.entries(namespaces)) {
+        i18next.addResourceBundle(lang, ns, bundle, true, true);
+      }
+      loadedLanguages.add(lang);
+    }
+
     function updateTexts() {
-      const language = i18next.resolvedLanguage;
-      document.getElementById('language').value = language;
+      const language = i18next.resolvedLanguage || defaultLang;
+      const select = document.getElementById('language');
+      if (select) {
+        select.value = language;
+      }
       document.documentElement.lang = language;
       document.querySelectorAll("[data-i18n]").forEach((el) => {
         const key = el.getAttribute("data-i18n");
         const translation = i18next.t(key);
-        if (translation) {
+        if (translation && translation !== key) {
           if (el.tagName === "INPUT") {
             el.placeholder = translation;
           } else {
@@ -87,23 +90,64 @@
       document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
         const key = el.getAttribute("data-i18n-placeholder");
         const translation = i18next.t(key);
-        if (translation && translation !== el.placeholer) {
-          el.placeholer = translation;
+        if (translation && translation !== key && translation !== el.placeholder) {
+          el.placeholder = translation;
         }
       });
     }
-    
+
+    await i18next
+      .use(i18nextBrowserLanguageDetector)
+      .init({
+        detection: {
+          lookupLocalStorage: "ixbrl-viewer-app-language",
+          order: ["localStorage", "navigator"],
+          supportedLngs: supportedLanguages,
+        },
+        supportedLngs: supportedLanguages,
+        fallbackLng: defaultLang,
+        load: 'languageOnly',
+        resources: {},
+      });
+
+    window.frcTranslate = (key, fallback) => {
+      if (!loadedLanguages.has(i18next.resolvedLanguage || defaultLang)) {
+        return fallback;
+      }
+      const translated = i18next.t(key);
+      return translated && translated !== key ? translated : fallback;
+    };
+
     const languageSelect = document.getElementById('language');
-    const docLangNames = new Intl.DisplayNames(supportedLanguages, { "type": "language" });
-    for (const lang of supportedLanguages) {
-      const option = document.createElement('option');
-      option.value = lang;
-      option.textContent = docLangNames.of(lang);
-      languageSelect.appendChild(option);
+    const initialLang = supportedLanguages.includes(i18next.resolvedLanguage)
+      ? i18next.resolvedLanguage
+      : defaultLang;
+    if (languageSelect) {
+      const docLangNames = new Intl.DisplayNames(supportedLanguages, { "type": "language" });
+      for (const lang of supportedLanguages) {
+        const option = document.createElement('option');
+        option.value = lang;
+        option.textContent = docLangNames.of(lang);
+        languageSelect.appendChild(option);
+      }
+      languageSelect.value = initialLang;
+      languageSelect.addEventListener('change', async e => {
+        const nextLang = e.target.value;
+        await ensureLanguageLoaded(nextLang);
+        if (nextLang !== defaultLang) {
+          await ensureLanguageLoaded(defaultLang);
+        }
+        await i18next.changeLanguage(nextLang);
+        updateTexts();
+      });
     }
 
-    updateTexts();
-    languageSelect.addEventListener('change', e => i18next.changeLanguage(e.target.value, updateTexts));
+    // HTML is already server-rendered in English; only fetch & rewrite DOM for non-default languages.
+    if (initialLang !== defaultLang) {
+      await Promise.all([ensureLanguageLoaded(initialLang), ensureLanguageLoaded(defaultLang)]);
+      await i18next.changeLanguage(initialLang);
+      updateTexts();
+    }
   </script>
 </head>
 

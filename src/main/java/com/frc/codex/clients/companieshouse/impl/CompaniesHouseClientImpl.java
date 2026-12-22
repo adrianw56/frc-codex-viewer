@@ -27,6 +27,7 @@ import org.springframework.web.client.RestTemplate;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import com.frc.codex.AppConfig;
 import com.frc.codex.clients.companieshouse.CompaniesHouseClient;
 import com.frc.codex.clients.companieshouse.CompaniesHouseCompany;
 import com.frc.codex.clients.companieshouse.CompaniesHouseConfig;
@@ -78,8 +79,9 @@ public class CompaniesHouseClientImpl implements CompaniesHouseClient {
 		String streamApiKey = config.streamApiKey();
 		if (restApiKey != null && streamApiKey != null) {
 			this.enabled = true;
-			this.document = new CompaniesHouseHttpClient(documentRateLimiter, new RestTemplate(), config.documentApiBaseUrl(), config.restApiKey());
-			this.information = new CompaniesHouseHttpClient(informationRateLimiter, new RestTemplate(), config.informationApiBaseUrl(), config.restApiKey());
+			RestTemplate pooledRestTemplate = AppConfig.createPooledRestTemplate();
+			this.document = new CompaniesHouseHttpClient(documentRateLimiter, pooledRestTemplate, config.documentApiBaseUrl(), config.restApiKey());
+			this.information = new CompaniesHouseHttpClient(informationRateLimiter, pooledRestTemplate, config.informationApiBaseUrl(), config.restApiKey());
 			this.stream = new CompaniesHouseStreamClient(config.streamApiBaseUrl(), config.streamApiKey());
 		} else {
 			LOG.info("Companies House API key(s) not set. Client disabled.");

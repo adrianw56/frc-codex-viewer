@@ -2,12 +2,18 @@ package com.frc.codex.clients.companieshouse;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.LocalDateTime;
 import java.time.Month;
 import java.time.YearMonth;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
@@ -21,11 +27,59 @@ import java.util.zip.ZipFile;
  */
 public final class LocalArchiveUri {
 	public static final String SCHEME = "local-archive://";
+	private static final int MAX_CACHED_ZIPS = 6;
 
 	private static final Pattern MONTHLY_ARCHIVE_DATE_PATTERN = Pattern.compile(
 			"Accounts_Monthly_Data-([A-Za-z]+)(\\d{4})\\.zip$",
 			Pattern.CASE_INSENSITIVE
 	);
+
+	private static final class CachedZip {
+		final ZipFile zipFile;
+		final long lastModifiedMillis;
+		final long fileSize;
+		final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
+		volatile boolean closed = false;
+
+		CachedZip(ZipFile zipFile, long lastModifiedMillis, long fileSize) {
+			this.zipFile = zipFile;
+			this.lastModifiedMillis = lastModifiedMillis;
+			this.fileSize = fileSize;
+		}
+
+		void closeSafely() {
+			lock.writeLock().lock();
+			try {
+				if (!closed) {
+					closed = true;
+					try {
+						zipFile.close();
+					} catch (IOException ignored) {
+						// Ignore close failures during eviction/shutdown
+					}
+				}
+			} finally {
+				lock.writeLock().unlock();
+			}
+		}
+	}
+
+	private static final LinkedHashMap<Path, CachedZip> ZIP_CACHE =
+			new LinkedHashMap<>(MAX_CACHED_ZIPS + 2, 0.75f, true);
+
+	static {
+		Runtime.getRuntime().addShutdownHook(new Thread(LocalArchiveUri::clearZipCache, "local-archive-zip-cleanup"));
+	}
+
+	@FunctionalInterface
+	private interface EntryReader<T> {
+		T read(ZipEntry entry, InputStream inputStream) throws IOException;
+	}
+
+	@FunctionalInterface
+	public interface StreamCallback {
+		OutputStream prepare(long uncompressedSize) throws IOException;
+	}
 
 	public record Parsed(String relativeZipPath, String entryName) {
 		public String entryBasename() {
@@ -84,21 +138,135 @@ public final class LocalArchiveUri {
 		return resolved;
 	}
 
-	public static byte[] readEntryBytes(Path rootDirectory, String uri) throws IOException {
+	private static <T> T withCachedZipEntry(Path rootDirectory, String uri, EntryReader<T> reader) throws IOException {
 		Parsed parsed = parse(uri);
 		if (parsed == null) {
 			throw new IOException("Invalid local archive URI: " + uri);
 		}
 		Path zipPath = resolveZipPath(rootDirectory, parsed.relativeZipPath());
-		try (ZipFile zipFile = new ZipFile(zipPath.toFile())) {
-			ZipEntry entry = zipFile.getEntry(parsed.entryName());
+		BasicFileAttributes attrs = Files.readAttributes(zipPath, BasicFileAttributes.class);
+		long lastModified = attrs.lastModifiedTime().toMillis();
+		long fileSize = attrs.size();
+
+		CachedZip cached = acquireCachedZip(zipPath, lastModified, fileSize);
+		try {
+			ZipEntry entry = cached.zipFile.getEntry(parsed.entryName());
 			if (entry == null) {
 				throw new IOException("Archive entry not found: " + parsed.entryName() + " in " + zipPath);
 			}
-			try (InputStream is = zipFile.getInputStream(entry)) {
-				return is.readAllBytes();
+			try (InputStream is = cached.zipFile.getInputStream(entry)) {
+				return reader.read(entry, is);
+			}
+		} finally {
+			cached.lock.readLock().unlock();
+		}
+	}
+
+	/**
+	 * Returns a {@link CachedZip} with its {@code readLock} ALREADY ACQUIRED so the caller
+	 * can safely read entries while preventing concurrent eviction from closing the underlying handle.
+	 */
+	private static CachedZip acquireCachedZip(Path zipPath, long lastModified, long fileSize) throws IOException {
+		while (true) {
+			CachedZip existing;
+			CachedZip evicted = null;
+			synchronized (ZIP_CACHE) {
+				existing = ZIP_CACHE.get(zipPath);
+				if (existing != null
+						&& existing.lastModifiedMillis == lastModified
+						&& existing.fileSize == fileSize
+						&& !existing.closed) {
+					// Acquire read lock inside synchronized block? No, tryLock avoids blocking cache lock.
+					if (existing.lock.readLock().tryLock()) {
+						if (!existing.closed) {
+							return existing;
+						}
+						existing.lock.readLock().unlock();
+					}
+				} else if (existing != null) {
+					ZIP_CACHE.remove(zipPath);
+					evicted = existing;
+				}
+			}
+			if (evicted != null) {
+				evicted.closeSafely();
+			}
+
+			// Open outside synchronized block so other archives aren't blocked during central-directory parsing.
+			ZipFile opened = new ZipFile(zipPath.toFile());
+			CachedZip fresh = new CachedZip(opened, lastModified, fileSize);
+			CachedZip toCloseAfter = null;
+			synchronized (ZIP_CACHE) {
+				CachedZip race = ZIP_CACHE.get(zipPath);
+				if (race != null
+						&& race.lastModifiedMillis == lastModified
+						&& race.fileSize == fileSize
+						&& !race.closed
+						&& race.lock.readLock().tryLock()) {
+					if (!race.closed) {
+						// Another thread opened the same archive first; discard ours.
+						toCloseAfter = fresh;
+						existing = race;
+					} else {
+						race.lock.readLock().unlock();
+						existing = null;
+					}
+				} else {
+					if (race != null) {
+						toCloseAfter = race;
+					}
+					fresh.lock.readLock().lock();
+					ZIP_CACHE.put(zipPath, fresh);
+					while (ZIP_CACHE.size() > MAX_CACHED_ZIPS) {
+						Iterator<Map.Entry<Path, CachedZip>> it = ZIP_CACHE.entrySet().iterator();
+						Map.Entry<Path, CachedZip> eldest = it.next();
+						if (eldest.getValue() == fresh) {
+							break;
+						}
+						it.remove();
+						// Close eldest outside lock if possible; if we already have one to close, close eldest now safely?
+						// Never close while holding ZIP_CACHE lock to prevent lock-order inversion.
+						CachedZip eldestZip = eldest.getValue();
+						if (toCloseAfter == null) {
+							toCloseAfter = eldestZip;
+						} else {
+							final CachedZip extra = eldestZip;
+							Thread.startVirtualThread(extra::closeSafely);
+						}
+					}
+					existing = fresh;
+				}
+			}
+			if (toCloseAfter != null) {
+				toCloseAfter.closeSafely();
+			}
+			if (existing != null) {
+				return existing;
 			}
 		}
+	}
+
+	public static void clearZipCache() {
+		java.util.List<CachedZip> toClose;
+		synchronized (ZIP_CACHE) {
+			toClose = new java.util.ArrayList<>(ZIP_CACHE.values());
+			ZIP_CACHE.clear();
+		}
+		for (CachedZip cached : toClose) {
+			cached.closeSafely();
+		}
+	}
+
+	public static byte[] readEntryBytes(Path rootDirectory, String uri) throws IOException {
+		return withCachedZipEntry(rootDirectory, uri, (entry, is) -> is.readAllBytes());
+	}
+
+	public static long streamEntry(Path rootDirectory, String uri, StreamCallback callback) throws IOException {
+		return withCachedZipEntry(rootDirectory, uri, (entry, is) -> {
+			try (OutputStream out = callback.prepare(entry.getSize())) {
+				return is.transferTo(out);
+			}
+		});
 	}
 
 	/**

@@ -19,11 +19,13 @@ import java.util.zip.ZipOutputStream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -56,6 +58,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 @RestController
 public class ViewController {
@@ -208,23 +211,30 @@ public class ViewController {
 		if (parsed == null) {
 			throw new ResponseStatusException(NOT_FOUND, "Invalid local archive reference.");
 		}
-		byte[] bytes;
-		try {
-			bytes = LocalArchiveUri.readEntryBytes(Path.of(localSettings.directoryPath().trim()), filing.getDownloadUrl());
-		} catch (IOException e) {
-			LOG.warn("Unable to read local archive entry for filing {}: {}", filingId, e.getMessage());
-			throw new ResponseStatusException(NOT_FOUND, "Local archive filing not found.");
-		}
 		String filename = parsed.entryBasename();
 		String contentType = filename.toLowerCase().endsWith(".zip")
 				? "application/zip"
 				: MediaType.APPLICATION_XHTML_XML_VALUE;
-		response.setStatus(HttpStatus.OK.value());
-		response.setContentType(contentType);
-		response.setHeader("Content-Disposition", "attachment; filename=\"" + filename + "\"");
-		response.setContentLength(bytes.length);
-		try (OutputStream out = response.getOutputStream()) {
-			out.write(bytes);
+		try {
+			LocalArchiveUri.streamEntry(
+					Path.of(localSettings.directoryPath().trim()),
+					filing.getDownloadUrl(),
+					uncompressedSize -> {
+						response.setStatus(HttpStatus.OK.value());
+						response.setContentType(contentType);
+						response.setHeader(HttpHeaders.CACHE_CONTROL, "public, max-age=86400");
+						response.setHeader("Content-Disposition", "attachment; filename=\"" + filename + "\"");
+						if (uncompressedSize >= 0) {
+							response.setContentLengthLong(uncompressedSize);
+						}
+						return response.getOutputStream();
+					}
+			);
+		} catch (IOException e) {
+			LOG.warn("Unable to read local archive entry for filing {}: {}", filingId, e.getMessage());
+			if (!response.isCommitted()) {
+				throw new ResponseStatusException(NOT_FOUND, "Local archive filing not found.");
+			}
 		}
 	}
 
@@ -300,19 +310,24 @@ public class ViewController {
 				return;
 			}
 			try {
-				byte[] bytes = LocalArchiveUri.readEntryBytes(
+				LocalArchiveUri.streamEntry(
 						Path.of(localSettings.directoryPath().trim()),
-						filing.getDownloadUrl()
+						filing.getDownloadUrl(),
+						uncompressedSize -> {
+							response.setStatus(HttpStatus.OK.value());
+							response.setContentType(MediaType.APPLICATION_XHTML_XML_VALUE);
+							response.setHeader(HttpHeaders.CACHE_CONTROL, "public, max-age=3600");
+							if (uncompressedSize >= 0) {
+								response.setContentLengthLong(uncompressedSize);
+							}
+							return response.getOutputStream();
+						}
 				);
-				response.setStatus(HttpStatus.OK.value());
-				response.setContentType(MediaType.APPLICATION_XHTML_XML_VALUE);
-				response.setContentLength(bytes.length);
-				try (OutputStream out = response.getOutputStream()) {
-					out.write(bytes);
-				}
 			} catch (IOException e) {
 				LOG.warn("Unable to serve local archive preview for filing {}: {}", filingId, e.getMessage());
-				response.setStatus(HttpStatus.NOT_FOUND.value());
+				if (!response.isCommitted()) {
+					response.setStatus(HttpStatus.NOT_FOUND.value());
+				}
 			}
 			return;
 		}
@@ -409,7 +424,8 @@ public class ViewController {
 	public void viewerAssetPage(
 			HttpServletResponse response,
 			@PathVariable("jobId") String jobId,
-			@PathVariable("assetKey") String assetKey
+			@PathVariable("assetKey") String assetKey,
+			@RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch
 	) throws IOException {
 		boolean fcaEnabled = databaseManager.isFcaFilingsEnabled();
 		ImportCutoffSettings cutoffSettings = databaseManager.getImportCutoffSettings();
@@ -426,20 +442,75 @@ public class ViewController {
 			}
 		}
 		String key = jobId + "/" + assetKey;
-		GetObjectRequest getObjectRequest = GetObjectRequest.builder()
+		GetObjectRequest.Builder getRequestBuilder = GetObjectRequest.builder()
 				.bucket(properties.s3ResultsBucketName())
-				.key(key)
-				.build();
-		response.setContentType(MediaType.TEXT_HTML_VALUE);
-		response.setStatus(HttpStatus.OK.value());
-		try(
-				ResponseInputStream<GetObjectResponse> responseInputStream = s3Client.getObject(getObjectRequest);
+				.key(key);
+		if (ifNoneMatch != null && !ifNoneMatch.isBlank()) {
+			getRequestBuilder.ifNoneMatch(ifNoneMatch);
+		}
+		try (
+				ResponseInputStream<GetObjectResponse> responseInputStream = s3Client.getObject(getRequestBuilder.build());
 				OutputStream outputStream = response.getOutputStream()
 		) {
+			GetObjectResponse s3Meta = responseInputStream.response();
+			String contentType = resolveViewerAssetContentType(assetKey, s3Meta.contentType());
+			response.setContentType(contentType);
+			response.setHeader(HttpHeaders.CACHE_CONTROL, "public, max-age=86400");
+			if (s3Meta.eTag() != null && !s3Meta.eTag().isBlank()) {
+				response.setHeader(HttpHeaders.ETAG, s3Meta.eTag());
+			}
+			if (s3Meta.contentLength() != null && s3Meta.contentLength() >= 0) {
+				response.setContentLengthLong(s3Meta.contentLength());
+			}
+			response.setStatus(HttpStatus.OK.value());
 			responseInputStream.transferTo(outputStream);
 		} catch (NoSuchKeyException e) {
 			throw new ResponseStatusException(NOT_FOUND, "Filing asset not found.");
+		} catch (S3Exception e) {
+			if (e.statusCode() == HttpStatus.NOT_MODIFIED.value()) {
+				response.setHeader(HttpHeaders.CACHE_CONTROL, "public, max-age=86400");
+				if (ifNoneMatch != null && !ifNoneMatch.isBlank()) {
+					response.setHeader(HttpHeaders.ETAG, ifNoneMatch);
+				}
+				response.setStatus(HttpStatus.NOT_MODIFIED.value());
+				return;
+			}
+			throw e;
 		}
+	}
+
+	private String resolveViewerAssetContentType(String assetKey, String s3ContentType) {
+		if (assetKey != null) {
+			String lower = assetKey.toLowerCase();
+			if (lower.endsWith(".html") || lower.endsWith(".htm")) {
+				return MediaType.TEXT_HTML_VALUE;
+			}
+			if (lower.endsWith(".xhtml")) {
+				return MediaType.APPLICATION_XHTML_XML_VALUE;
+			}
+			if (lower.endsWith(".js")) {
+				return "text/javascript; charset=UTF-8";
+			}
+			if (lower.endsWith(".css")) {
+				return "text/css; charset=UTF-8";
+			}
+			if (lower.endsWith(".json")) {
+				return MediaType.APPLICATION_JSON_VALUE;
+			}
+			if (lower.endsWith(".svg")) {
+				return "image/svg+xml";
+			}
+			if (lower.endsWith(".png")) {
+				return MediaType.IMAGE_PNG_VALUE;
+			}
+			if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+				return MediaType.IMAGE_JPEG_VALUE;
+			}
+		}
+		if (s3ContentType != null && !s3ContentType.isBlank() && !"binary/octet-stream".equalsIgnoreCase(s3ContentType)) {
+			return s3ContentType;
+		}
+		return MediaType.TEXT_HTML_VALUE;
 	}
 
 	private ModelAndView unavailableResult(String msg) {
@@ -449,7 +520,7 @@ public class ViewController {
 	}
 
 	@GetMapping("/view/{filingId}/wait")
-	public ModelAndView waitPage(
+	public CompletableFuture<ModelAndView> waitPage(
 			@PathVariable("filingId") String filingId
 	) {
 		LOG.info("[ANALYTICS] LOADING (filingId=\"{}\")", filingId);
@@ -459,23 +530,47 @@ public class ViewController {
 			// We want to invoke on-demand processing here, but not actually return the /loading result.
 			onDemandViewer(filing);
 		}
-		if (waitForFiling(filingUuid)) {
-			return new ModelAndView("redirect:/view/" + filingId + "/viewer");
-		} else {
-			return unavailableResult("Processing failed. Please try again later.");
-		}
+		return waitForFilingAsync(filingUuid).thenApply(success -> {
+			if (Boolean.TRUE.equals(success)) {
+				return new ModelAndView("redirect:/view/" + filingId + "/viewer");
+			} else {
+				return unavailableResult("Processing failed. Please try again later.");
+			}
+		});
 	}
 
 	private boolean waitForFiling(UUID filingUuid) {
-		CompletableFuture<InvokeResponse> future = invokeFutures.get(filingUuid);
 		try {
-			LOG.info("Awaiting Lambda result for filing: {}", filingUuid);
-			InvokeResponse invokeResponse = future.get();
-			// Synchronize this block to ensure that only one request
-			// applies the result and removes the future.
+			return Boolean.TRUE.equals(waitForFilingAsync(filingUuid).get());
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			LOG.error("Interrupted while awaiting Lambda result for filing: {}", filingUuid, e);
+			return false;
+		} catch (ExecutionException e) {
+			LOG.error("Encountered exception while awaiting Lambda result for filing: {}", filingUuid, e);
+			return false;
+		}
+	}
+
+	private CompletableFuture<Boolean> waitForFilingAsync(UUID filingUuid) {
+		CompletableFuture<InvokeResponse> future = invokeFutures.get(filingUuid);
+		if (future == null) {
+			return CompletableFuture.completedFuture(true);
+		}
+		LOG.info("Awaiting Lambda result for filing: {}", filingUuid);
+		return future.handle((invokeResponse, error) -> {
 			synchronized (future) {
+				if (error != null) {
+					invokeFutures.remove(filingUuid, future);
+					LOG.error("Encountered exception while awaiting Lambda result for filing: {}", filingUuid, error);
+					return false;
+				}
 				if (invokeFutures.containsKey(filingUuid)) {
 					FilingResultRequest result = lambdaManager.parseResult(invokeResponse);
+					if (result == null) {
+						invokeFutures.remove(filingUuid, future);
+						return false;
+					}
 					// Apply the result before we remove from the map to ensure that no requests
 					// occur after a future is removed but before the result is applied.
 					databaseManager.applyFilingResult(result);
@@ -485,7 +580,7 @@ public class ViewController {
 							fullTextSearchService.syncFilingMetadata(updatedFiling);
 						}
 					}
-					invokeFutures.remove(filingUuid);
+					invokeFutures.remove(filingUuid, future);
 					if (result.isSuccess()) {
 						LOG.info("[ANALYTICS] PROCESSING_COMPLETED (filingId=\"{}\")", filingUuid);
 					} else {
@@ -494,10 +589,7 @@ public class ViewController {
 					return result.isSuccess();
 				}
 			}
-		} catch (InterruptedException | ExecutionException e) {
-			LOG.error("Encountered exception while awaiting Lambda result for filing: {}", filingUuid, e);
-			return false;
-		}
-		return true;
+			return true;
+		});
 	}
 }

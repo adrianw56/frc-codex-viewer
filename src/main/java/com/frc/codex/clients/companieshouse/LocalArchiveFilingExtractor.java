@@ -65,26 +65,20 @@ public final class LocalArchiveFilingExtractor {
 			Pattern.CASE_INSENSITIVE
 	);
 
-	private static final Pattern RE_REMOVED_BLOCKS = Pattern.compile(
-			"<!--.*?-->"
-					+ "|<script\\b[^>]*>.*?</script>"
-					+ "|<style\\b[^>]*>.*?</style>"
-					+ "|<head\\b[^>]*>.*?</head>"
-					+ "|<[a-zA-Z0-9_-]+:(?:header|hidden|resources|references|context|unit)\\b[^>]*>"
-					+ ".*?</[a-zA-Z0-9_-]+:(?:header|hidden|resources|references|context|unit)>",
-			Pattern.CASE_INSENSITIVE | Pattern.DOTALL
+	private static final Set<String> SKIPPED_SIMPLE_TAGS = Set.of("script", "style", "head");
+	private static final Set<String> SKIPPED_NAMESPACED_LOCAL_TAGS = Set.of(
+			"header", "hidden", "resources", "references", "context", "unit"
 	);
-
-	private static final Pattern RE_BLOCK_TAGS = Pattern.compile(
-			"</?(?:p|div|tr|td|th|li|ul|ol|h[1-6]|br|hr|table|thead|tbody|tfoot|"
-					+ "section|article|header|footer|aside|nav|main|blockquote|pre|dt|dd|caption)\\b[^>]*>",
-			Pattern.CASE_INSENSITIVE
+	private static final Set<String> BLOCK_TAG_NAMES = Set.of(
+			"p", "div", "tr", "td", "th", "li", "ul", "ol",
+			"h1", "h2", "h3", "h4", "h5", "h6",
+			"br", "hr", "table", "thead", "tbody", "tfoot",
+			"section", "article", "header", "footer", "aside", "nav", "main",
+			"blockquote", "pre", "dt", "dd", "caption"
 	);
 
 	private static final Pattern RE_ANY_TAG = Pattern.compile("<[^>]+>");
-	private static final Pattern RE_HORIZONTAL_WS = Pattern.compile("[ \\t\\r\\f\\u000B\\u00A0\\u200B]+");
 	private static final Pattern RE_ALL_WS = Pattern.compile("\\s+");
-	private static final Pattern RE_MULTI_NEWLINE = Pattern.compile("\\n{3,}");
 	private static final Pattern RE_HTML_ENTITY = Pattern.compile("&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);");
 
 	private static final Map<String, String> NAMED_ENTITIES = Map.ofEntries(
@@ -321,24 +315,193 @@ public final class LocalArchiveFilingExtractor {
 		}
 	}
 
+	/**
+	 * Single-pass streaming plain-text extractor that strips comments, scripts, styles,
+	 * document head, and namespaced XBRL metadata blocks while decoding HTML entities
+	 * and normalizing whitespace without multi-pass full-document regex allocations.
+	 */
 	static String extractPlainTextFromDecoded(String raw) {
-		String cleaned = RE_REMOVED_BLOCKS.matcher(raw).replaceAll(" ");
-		cleaned = RE_BLOCK_TAGS.matcher(cleaned).replaceAll("\n");
-		cleaned = RE_ANY_TAG.matcher(cleaned).replaceAll("");
-		cleaned = unescapeHtml(cleaned);
-		cleaned = cleaned.replace("\r\n", "\n").replace("\r", "\n");
-		String[] rawLines = cleaned.split("\n", -1);
-		StringBuilder out = new StringBuilder(cleaned.length() / 2 + 16);
-		for (String line : rawLines) {
-			String normalized = RE_HORIZONTAL_WS.matcher(line).replaceAll(" ").trim();
-			if (!normalized.isEmpty()) {
-				if (!out.isEmpty()) {
-					out.append('\n');
+		if (raw == null || raw.isEmpty()) {
+			return "";
+		}
+		int len = raw.length();
+		StringBuilder out = new StringBuilder(Math.min(len / 2 + 32, DEFAULT_MAX_TEXT_CHARS));
+		boolean pendingSpace = false;
+		boolean lineHasContent = false;
+		int i = 0;
+
+		while (i < len) {
+			char ch = raw.charAt(i);
+			if (ch == '<') {
+				// Comment: <!-- ... -->
+				if (i + 3 < len && raw.charAt(i + 1) == '!' && raw.charAt(i + 2) == '-' && raw.charAt(i + 3) == '-') {
+					int endComment = raw.indexOf("-->", i + 4);
+					i = endComment >= 0 ? endComment + 3 : len;
+					if (lineHasContent) {
+						pendingSpace = true;
+					}
+					continue;
 				}
-				out.append(normalized);
+				// Find closing '>'
+				int tagEnd = raw.indexOf('>', i + 1);
+				if (tagEnd < 0) {
+					break;
+				}
+				int nameStart = i + 1;
+				boolean closing = false;
+				if (nameStart < tagEnd && raw.charAt(nameStart) == '/') {
+					closing = true;
+					nameStart++;
+				}
+				int nameEnd = nameStart;
+				while (nameEnd < tagEnd) {
+					char nc = raw.charAt(nameEnd);
+					if (Character.isWhitespace(nc) || nc == '/' || nc == '>') {
+						break;
+					}
+					nameEnd++;
+				}
+				boolean selfClosing = tagEnd > i + 1 && raw.charAt(tagEnd - 1) == '/';
+				String rawTagName = raw.substring(nameStart, nameEnd).toLowerCase(Locale.ROOT);
+
+				if (!closing && !selfClosing && isSkippedBlockTag(rawTagName)) {
+					int closeEnd = findClosingTagEnd(raw, rawTagName, tagEnd + 1);
+					i = closeEnd >= 0 ? closeEnd : len;
+					if (lineHasContent) {
+						pendingSpace = true;
+					}
+					continue;
+				}
+
+				if (BLOCK_TAG_NAMES.contains(rawTagName)) {
+					if (lineHasContent) {
+						out.append('\n');
+						lineHasContent = false;
+					}
+					pendingSpace = false;
+				}
+				i = tagEnd + 1;
+				continue;
+			}
+
+			if (ch == '&') {
+				int semi = findEntityEnd(raw, i + 1, len);
+				if (semi > i + 1) {
+					String decoded = decodeEntity(raw.substring(i + 1, semi));
+					if (decoded != null) {
+						for (int k = 0; k < decoded.length(); k++) {
+							char dc = decoded.charAt(k);
+							if (dc == '\n' || dc == '\r') {
+								if (lineHasContent) {
+									out.append('\n');
+									lineHasContent = false;
+								}
+								pendingSpace = false;
+							} else if (isHorizontalWhitespace(dc)) {
+								if (lineHasContent) {
+									pendingSpace = true;
+								}
+							} else {
+								if (pendingSpace) {
+									out.append(' ');
+									pendingSpace = false;
+								}
+								out.append(dc);
+								lineHasContent = true;
+							}
+						}
+						i = semi + 1;
+						continue;
+					}
+				}
+			}
+
+			if (ch == '\n' || ch == '\r') {
+				if (lineHasContent) {
+					out.append('\n');
+					lineHasContent = false;
+				}
+				pendingSpace = false;
+				i++;
+				continue;
+			}
+			if (isHorizontalWhitespace(ch)) {
+				if (lineHasContent) {
+					pendingSpace = true;
+				}
+				i++;
+				continue;
+			}
+
+			if (pendingSpace) {
+				out.append(' ');
+				pendingSpace = false;
+			}
+			out.append(ch);
+			lineHasContent = true;
+			i++;
+		}
+
+		// Trim trailing newline if present
+		int end = out.length();
+		while (end > 0 && (out.charAt(end - 1) == '\n' || out.charAt(end - 1) == ' ')) {
+			end--;
+		}
+		return out.substring(0, end);
+	}
+
+	private static boolean isSkippedBlockTag(String lowerTagName) {
+		if (SKIPPED_SIMPLE_TAGS.contains(lowerTagName)) {
+			return true;
+		}
+		int colon = lowerTagName.indexOf(':');
+		if (colon > 0 && colon < lowerTagName.length() - 1) {
+			return SKIPPED_NAMESPACED_LOCAL_TAGS.contains(lowerTagName.substring(colon + 1));
+		}
+		return false;
+	}
+
+	private static int findClosingTagEnd(String raw, String lowerTagName, int fromIndex) {
+		int len = raw.length();
+		int tagLen = lowerTagName.length();
+		int pos = fromIndex;
+		while (pos < len) {
+			int lt = raw.indexOf('<', pos);
+			if (lt < 0 || lt + 2 + tagLen > len) {
+				return -1;
+			}
+			if (raw.charAt(lt + 1) == '/'
+					&& raw.regionMatches(true, lt + 2, lowerTagName, 0, tagLen)) {
+				int afterName = lt + 2 + tagLen;
+				if (afterName < len) {
+					char boundary = raw.charAt(afterName);
+					if (boundary == '>' || Character.isWhitespace(boundary)) {
+						int gt = raw.indexOf('>', afterName);
+						return gt >= 0 ? gt + 1 : len;
+					}
+				}
+			}
+			pos = lt + 1;
+		}
+		return -1;
+	}
+
+	private static int findEntityEnd(String raw, int start, int len) {
+		int maxEnd = Math.min(len, start + 12);
+		for (int p = start; p < maxEnd; p++) {
+			char c = raw.charAt(p);
+			if (c == ';') {
+				return p;
+			}
+			if (!(c == '#' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) {
+				return -1;
 			}
 		}
-		return RE_MULTI_NEWLINE.matcher(out.toString()).replaceAll("\n\n").trim();
+		return -1;
+	}
+
+	private static boolean isHorizontalWhitespace(char ch) {
+		return ch == ' ' || ch == '\t' || ch == '\f' || ch == '\u000B' || ch == '\u00A0' || ch == '\u200B';
 	}
 
 	private static String decodeBytes(byte[] data) {

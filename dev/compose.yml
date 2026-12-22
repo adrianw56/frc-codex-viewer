@@ -151,6 +151,7 @@ services:
       - ./taxonomy_packages:/tmp/taxonomy_packages
   postgres:
     image: postgres:16
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "work_mem=16MB", "-c", "effective_cache_size=2GB"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready", "-d", "db_prod"]
       interval: 30s

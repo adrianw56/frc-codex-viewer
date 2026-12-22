@@ -189,7 +189,37 @@ searching across the contents of indexed iXBRL filings:
 Search results can be downloaded as a CSV file via `GET /export` (using the **Export
 results as CSV** link on the results page). Exports stream up to 50,000 matching filings
 including company details, dates, taxonomy fields, and direct viewer URLs, with formula
-injection sanitization applied to exported cells.
+injection sanitization applied to exported cells. PostgreSQL exports stream via a single
+server-side cursor (`setFetchSize(500)`), and OpenSearch free-text exports page via
+`search_after` without highlighting or total-hit tracking.
+
+### Performance & Efficiency
+- **HTTP compression & browser caching:** Gzip compression is enabled for HTML, CSS, JS,
+  JSON, SVG, and CSV responses, and static assets are served with 7-day public
+  `Cache-Control` headers. Completed viewer assets proxied from S3 (`/view/{jobId}/{assetKey}`)
+  include `Cache-Control`, `ETag`, and `304 Not Modified` support.
+- **Lazy i18n & lightweight search DOM:** Translations are served per language at
+  `/i18n/{lang}.json` (with `ETag` and 24-hour caching) and fetched on demand only when a
+  non-English language is active, eliminating inline multi-language JSON from HTML pages.
+  Search result cards share a single delegated tooltip popover instead of duplicating
+  tooltip DOM trees per row.
+- **Cached local ZIP readers & streaming:** Both the server (`LocalArchiveUri`) and Python
+  Lambda (`local_archive_reader`) maintain thread-safe LRU caches of open `ZipFile` handles
+  (validated by path, mtime, and size) and stream local archive previews/downloads directly
+  rather than re-parsing multi-GB ZIP central directories on every request.
+- **PostgreSQL & ingestion optimizations:** Flyway migration `V24` adds a stored generated
+  `company_name_tsv` column with a GIN index, adds composite partial indexes on
+  `(filing_date DESC, filing_id ASC)` and `(registry_code, filing_date DESC, filing_id ASC)`
+  for active filings, and drops redundant/unused indexes. Admin settings are cached in memory
+  (5s TTL with write-through invalidation), `/admin` stats run in a single aggregate scan,
+  HikariCP enables `reWriteBatchedInserts=true`, Companies House stream events are
+  pre-filtered and batched (inserts and deletes), and `LocalArchiveIngester` pipelines
+  single-pass plain-text extraction with asynchronous PostgreSQL + OpenSearch `_bulk` writes.
+- **Server & Lambda runtime efficiency:** `/view/{filingId}/wait` returns a non-blocking
+  `CompletableFuture<ModelAndView>`, outbound `RestTemplate` clients use pooled
+  `java.net.http.HttpClient` connections with explicit timeouts, the server container sets
+  `-XX:MaxRAMPercentage=75.0`, and warm Lambda containers reuse `Processor`/S3/HTTP clients
+  while uploading output artifacts to S3 concurrently.
 
 ### Lightweight Metadata Indexing
 A scheduled server task (`LAMBDA_PREPROCESSING_CONCURRENCY`, default `1`; set to `0` to

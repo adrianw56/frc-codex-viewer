@@ -8,7 +8,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
+import com.frc.codex.model.AdminFilingStats;
 import com.frc.codex.model.RegistryCode;
 import com.frc.codex.model.Company;
 import com.frc.codex.model.Filing;
@@ -45,7 +47,23 @@ public interface DatabaseManager {
 		return Set.of();
 	}
 	UUID createStreamEvent(long timepoint, String json);
+	default void createStreamEvents(List<Map.Entry<Long, String>> events) {
+		if (events == null) {
+			return;
+		}
+		for (Map.Entry<Long, String> event : events) {
+			createStreamEvent(event.getKey(), event.getValue());
+		}
+	}
 	void deleteStreamEvent(UUID streamEventId);
+	default void deleteStreamEvents(Collection<UUID> streamEventIds) {
+		if (streamEventIds == null) {
+			return;
+		}
+		for (UUID id : streamEventIds) {
+			deleteStreamEvent(id);
+		}
+	}
 	boolean filingExists(String registryCode, String externalFilingId);
 	Filing getFiling(UUID filingId);
 	Filing getFiling(String companyNumber, LocalDate documentDate);
@@ -69,6 +87,14 @@ public interface DatabaseManager {
 	int resetAllFilings();
 	boolean queueCompany(String companyNumber);
 	List<IndexedFieldStats> getIndexedFieldStats();
+	default AdminFilingStats getAdminFilingStats() {
+		return new AdminFilingStats(
+				getIndexedFieldStats(),
+				getRegistryCount(RegistryCode.FCA),
+				getFullTextIndexedCount(),
+				getCutoffHiddenCount()
+		);
+	}
 	Map<String, Boolean> getSearchFieldSettings();
 	void updateSearchFieldSettings(Map<String, Boolean> settings);
 	LocalArchiveSettings getLocalArchiveSettings();
@@ -91,6 +117,33 @@ public interface DatabaseManager {
 	}
 	int resetFullTextIndex();
 	List<Filing> searchFilings(SearchFilingsRequest searchFilingsRequest);
+	default void streamSearchFilings(
+			SearchFilingsRequest searchFilingsRequest,
+			int maxRows,
+			Consumer<Filing> consumer
+	) {
+		int batchSize = Math.max(1, (int) searchFilingsRequest.getLimit());
+		int pageNumber = 1;
+		int streamed = 0;
+		while (streamed < maxRows) {
+			searchFilingsRequest.setPageNumber(pageNumber);
+			List<Filing> batch = searchFilings(searchFilingsRequest);
+			if (batch.isEmpty()) {
+				break;
+			}
+			for (Filing filing : batch) {
+				if (streamed >= maxRows) {
+					break;
+				}
+				consumer.accept(filing);
+				streamed++;
+			}
+			if (batch.size() < batchSize) {
+				break;
+			}
+			pageNumber++;
+		}
+	}
 	void updateFilingStatus(UUID filingId, String status);
 	void updateLastStreamEventReceivedDate(Instant receivedDate);
 	Set<String> getCompaniesCompanyNumbers();

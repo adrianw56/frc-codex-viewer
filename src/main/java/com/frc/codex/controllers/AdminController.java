@@ -43,6 +43,7 @@ import com.frc.codex.clients.fca.FcaFiling;
 import com.frc.codex.fulltext.FullTextSearchService;
 import com.frc.codex.indexer.Indexer;
 import com.frc.codex.indexer.QueueManager;
+import com.frc.codex.model.AdminFilingStats;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.ImportCutoffSettings;
@@ -57,7 +58,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 @Controller
 public class AdminController extends BaseController {
-	private static final Logger LOG = LoggerFactory.getLogger(DatabaseManagerImpl.class);
+	private static final Logger LOG = LoggerFactory.getLogger(AdminController.class);
 	private final CompaniesHouseClient companiesHouseClient;
 	private final CompaniesHouseHistoryClient companiesHouseHistoryClient;
 	private final CompaniesHouseRateLimiter companiesHouseRateLimiter;
@@ -132,11 +133,12 @@ public class AdminController extends BaseController {
 		model.addAttribute("chEnableMonthlyArchives", properties.enableIndexingMonthlyArchives());
 		model.addAttribute("chEnableArchiveArchives", properties.enableIndexingArchiveArchives());
 		boolean fcaFilingsEnabled = databaseManager.isFcaFilingsEnabled();
+		AdminFilingStats adminStats = databaseManager.getAdminFilingStats();
 		model.addAttribute("fcaFilingsEnabled", fcaFilingsEnabled);
-		model.addAttribute("fcaFilingsCount", String.format("%,d", databaseManager.getRegistryCount(RegistryCode.FCA)));
+		model.addAttribute("fcaFilingsCount", String.format("%,d", adminStats.fcaFilingsCount()));
 		model.addAttribute("fcaDataApiBaseUrl", properties.fcaDataApiBaseUrl());
 		model.addAttribute("fcaSearchApiUrl", properties.fcaSearchApiUrl());
-		List<IndexedFieldStats> indexedFieldStats = databaseManager.getIndexedFieldStats();
+		List<IndexedFieldStats> indexedFieldStats = adminStats.indexedFieldStats();
 		long totalIndexedFilings = indexedFieldStats.isEmpty() ? 0 : indexedFieldStats.get(0).totalCount();
 		model.addAttribute("indexedFieldStats", indexedFieldStats);
 		model.addAttribute("totalIndexedFilings", String.format("%,d", totalIndexedFilings));
@@ -148,7 +150,7 @@ public class AdminController extends BaseController {
 		long openSearchDocCount = fullTextConfigured && fullTextHealthy
 				? fullTextSearchService.getIndexedDocumentCount()
 				: -1L;
-		long fullTextIndexedCount = databaseManager.getFullTextIndexedCount();
+		long fullTextIndexedCount = adminStats.fullTextIndexedCount();
 		double fullTextCoveragePercent = totalIndexedFilings == 0
 				? 0.0
 				: Math.min(100.0, (fullTextIndexedCount * 100.0) / totalIndexedFilings);
@@ -177,7 +179,7 @@ public class AdminController extends BaseController {
 				importCutoffSettings.cutoffDate() != null ? importCutoffSettings.cutoffDate().toString() : ""
 		);
 		model.addAttribute("importCutoffMaxDate", LocalDate.now().minusDays(1).toString());
-		model.addAttribute("cutoffHiddenCount", String.format("%,d", databaseManager.getCutoffHiddenCount()));
+		model.addAttribute("cutoffHiddenCount", String.format("%,d", adminStats.cutoffHiddenCount()));
 		return "admin/index";
 	}
 

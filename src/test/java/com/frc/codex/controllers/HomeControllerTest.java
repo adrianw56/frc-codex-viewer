@@ -59,7 +59,45 @@ class HomeControllerTest {
 			.exchange()
 			.expectStatus().isOk()
 			.expectBody(String.class)
-			.value(body -> assertThat(body).contains("UK iXBRL Viewer"));
+			.value(body -> {
+				assertThat(body).contains("UK iXBRL Viewer");
+				assertThat(body).doesNotContain("const translationResources =");
+				assertThat(body).contains("supportedLanguages");
+			});
+	}
+
+	@Test
+	void i18nEndpointServesCachedLanguageJsonWithEtag() {
+		var result = restClient.get().uri("/i18n/en.json")
+			.exchange()
+			.expectStatus().isOk()
+			.expectHeader().value("Cache-Control", cc -> assertThat(cc).contains("public").contains("max-age=86400"))
+			.expectHeader().exists("ETag")
+			.expectBody(String.class)
+			.returnResult();
+
+		assertThat(result.getResponseBody()).contains("UK iXBRL Viewer");
+		String etag = result.getResponseHeaders().getETag();
+
+		restClient.get().uri("/i18n/en.json")
+			.header("If-None-Match", etag)
+			.exchange()
+			.expectStatus().isEqualTo(304);
+
+		restClient.get().uri("/i18n/zz.json")
+			.exchange()
+			.expectStatus().isNotFound();
+	}
+
+	@Test
+	void staticAssetsReturnPublicCacheControlHeaders() {
+		restClient.get().uri("/style.css")
+			.exchange()
+			.expectStatus().isOk()
+			.expectHeader().value("Cache-Control", cc -> {
+				assertThat(cc).contains("public");
+				assertThat(cc).doesNotContain("no-store");
+			});
 	}
 
 	@Test

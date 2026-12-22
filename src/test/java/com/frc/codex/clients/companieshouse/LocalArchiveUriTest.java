@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -13,6 +14,7 @@ import java.time.LocalDateTime;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -20,6 +22,11 @@ class LocalArchiveUriTest {
 
 	@TempDir
 	Path tempDir;
+
+	@AfterEach
+	void clearCache() {
+		LocalArchiveUri.clearZipCache();
+	}
 
 	@Test
 	void buildsParsesAndReadsEntryFromLocalZip() throws Exception {
@@ -38,6 +45,12 @@ class LocalArchiveUriTest {
 
 		byte[] read = LocalArchiveUri.readEntryBytes(tempDir, uri);
 		assertArrayEquals(expected, read);
+
+		// Verify streaming and repeated cached reads
+		ByteArrayOutputStream streamed = new ByteArrayOutputStream();
+		long written = LocalArchiveUri.streamEntry(tempDir, uri, size -> streamed);
+		assertEquals(expected.length, written);
+		assertArrayEquals(expected, streamed.toByteArray());
 	}
 
 	@Test

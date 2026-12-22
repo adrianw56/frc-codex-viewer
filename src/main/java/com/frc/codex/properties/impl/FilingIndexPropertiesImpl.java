@@ -347,6 +347,8 @@ public class FilingIndexPropertiesImpl implements FilingIndexProperties {
 		config.setPassword(dbPassword);
 		config.setMaxLifetime(dbMaxLifetime);
 		config.setPoolName(poolName);
+		// Rewrite JDBC batch inserts into multi-row INSERT VALUES (...), (...) statements
+		config.addDataSourceProperty("reWriteBatchedInserts", "true");
 		return config;
 	}
 

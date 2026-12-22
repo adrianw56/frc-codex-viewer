@@ -499,22 +499,16 @@
                             </dl>
                             <dl style="flex-basis: 28%;">
                                 <dt><span data-i18n="index:results.documentDate">Document Date:</span>
-                                    <span class="index-link">
+                                    <span class="index-link" data-tooltip-key="index:results.documentDateTooltip" data-tooltip-align="left">
                                         <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                        <span class="index-tooltip index-tooltip-left">
-                                            <span class="original-text" data-i18n="index:results.documentDateTooltip">This is the date associated with the document, typically the balance sheet date. This information may not be available for all entities.</span>
-                                        </span>
                                     </span>
                                 </dt>
                                 <dd th:text="${filing.displayDocumentDate()}"></dd>
                             </dl>
                             <dl style="flex-basis: 17%;">
                                 <dt><span data-i18n="index:results.dateFiled">Date Filed:</span>
-                                    <span class="index-link">
-                                    <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                    <span class="index-tooltip index-tooltip-left">
-                                            <span class="original-text" data-i18n="index:results.dateFiledTooltip">The date on which the report was filed with Companies House Registry or FCA.</span>
-                                        </span>
+                                    <span class="index-link" data-tooltip-key="index:results.dateFiledTooltip" data-tooltip-align="left">
+                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
                                     </span>
                                 </dt>
                                 <dd th:text="${filing.displayFilingDate()}"></dd>
@@ -523,55 +517,40 @@
                         <div style="display:flex;flex-wrap: wrap;justify-content: space-between;margin-top: 0.5rem;">
                             <dl style="flex-basis: 33%;">
                                 <dt><span data-i18n="index:results.entityDormant">Entity Dormant:</span>
-                                    <span class="index-link">
+                                    <span class="index-link" data-tooltip-key="index:results.entityDormantTooltip" data-tooltip-align="left">
                                         <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                        <span class="index-tooltip index-tooltip-left">
-                                            <span class="original-text" data-i18n="index:results.entityDormantTooltip">Whether the entity is reported as dormant in the filing. This information may not be available for all entities.</span>
-                                        </span>
                                     </span>
                                 </dt>
                                 <dd th:text="${filing.displayEntityDormant()}"></dd>
                             </dl>
                             <dl style="flex-basis: 33%;">
                                 <dt><span data-i18n="index:results.accountingStandardsApplied">Accounting Standards:</span>
-                                    <span class="index-link">
+                                    <span class="index-link" data-tooltip-key="index:results.accountingStandardsAppliedTooltip" data-tooltip-align="left">
                                         <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                        <span class="index-tooltip index-tooltip-left">
-                                            <span class="original-text" data-i18n="index:results.accountingStandardsAppliedTooltip">The accounting standards applied in preparing the report. This information may not be available for all entities.</span>
-                                        </span>
                                     </span>
                                 </dt>
                                 <dd th:text="${filing.displayAccountingStandardsApplied()}"></dd>
                             </dl>
                             <dl style="flex-basis: 33%;">
                                 <dt><span data-i18n="index:results.accountsStatusAuditedOrUnaudited">Audit Status:</span>
-                                    <span class="index-link">
+                                    <span class="index-link" data-tooltip-key="index:results.accountsStatusAuditedOrUnauditedTooltip" data-tooltip-align="left">
                                         <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                        <span class="index-tooltip index-tooltip-left">
-                                            <span class="original-text" data-i18n="index:results.accountsStatusAuditedOrUnauditedTooltip">Whether the accounts were audited or audit-exempt. This information may not be available for all entities.</span>
-                                        </span>
                                     </span>
                                 </dt>
                                 <dd th:text="${filing.displayAccountsStatusAuditedOrUnaudited()}"></dd>
                             </dl>
                             <dl style="flex-basis: 33%;">
                                 <dt><span data-i18n="index:results.accountsType">Accounts Type:</span>
-                                    <span class="index-link">
+                                    <span class="index-link" data-tooltip-key="index:results.accountsTypeTooltip" data-tooltip-align="left">
                                         <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                        <span class="index-tooltip index-tooltip-left">
-                                            <span class="original-text" data-i18n="index:results.accountsTypeTooltip">The type of accounts filed, such as full, filleted, or abridged. This information may not be available for all entities.</span>
-                                        </span>
                                     </span>
                                 </dt>
                                 <dd th:text="${filing.displayAccountsType()}"></dd>
                             </dl>
                             <dl style="flex-basis: 33%;">
                                 <dt><span data-i18n="index:results.legalFormEntity">Legal Form:</span>
-                                    <span class="index-link">
+                                    <span class="index-link" data-tooltip-key="index:results.legalFormEntityTooltip" data-tooltip-align="left">
                                         <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                        <span class="index-tooltip index-tooltip-left">
-                                            <span class="original-text" data-i18n="index:results.legalFormEntityTooltip">The legal form of the entity, such as Ltd, PLC, or LLP. This information may not be available for all entities.</span>
-                                        </span>
                                     </span>
                                 </dt>
                                 <dd th:text="${filing.displayLegalFormEntity()}"></dd>
@@ -593,38 +572,26 @@
                             <b data-i18n="index:results.downloads.header">Downloads:</b>
                         </div>
                         <span th:if="${!(filing.isCompleted() && filing.getOimDirectory() == null)}">
-                            <span class="index-link">
+                            <span class="index-link" data-tooltip-key="index:results.downloads.csv.description" data-tooltip-href="https://www.xbrl.org/guidance/xbrl-glossary/#xbrl-csv-report">
                                 <a th:href="${filing.getXbrlCsvUrl()}" class="govuk-link govuk-link--no-underline" data-i18n="index:results.downloads.csv.header">
                                     xBRL-CSV
                                 </a>
                                 <img class="icon" src="/icons/info.svg" alt="Download icon" height="16" width="16">
-                                <span class="index-tooltip">
-                                    <span data-i18n="index:results.downloads.csv.description">XBRL facts as CSV files in a zip report package.</span><br/>
-                                    <a target="_blank" href="https://www.xbrl.org/guidance/xbrl-glossary/#xbrl-csv-report" data-i18n="index:results.downloads.learnMore">Learn more.</a>
-                                </span>
                             </span>
                             |
-                            <span class="index-link">
+                            <span class="index-link" data-tooltip-key="index:results.downloads.json.description" data-tooltip-href="https://www.xbrl.org/guidance/xbrl-glossary/#xbrl-json-report">
                                 <a th:href="${filing.getXbrlJsonUrl()}" class="govuk-link govuk-link--no-underline" data-i18n="index:results.downloads.json.header">
                                     xBRL-JSON
                                 </a>
                                 <img class="icon" src="/icons/info.svg" alt="Download icon" height="16" width="16">
-                                <span class="index-tooltip">
-                                    <span data-i18n="index:results.downloads.json.description">XBRL facts as JSON files in a zip report package.</span><br/>
-                                    <a target="_blank" href="https://www.xbrl.org/guidance/xbrl-glossary/#xbrl-json-report" data-i18n="index:results.downloads.learnMore">Learn more.</a>
-                                </span>
                             </span>
                             |
                         </span>
-                        <span class="index-link">
+                        <span class="index-link" data-tooltip-key="index:results.downloads.ixbrl.description" data-tooltip-href="https://www.xbrl.org/guidance/xbrl-glossary/#ixbrl-report">
                             <a th:href="${filing.getIxbrlDownloadUrl()}" class="govuk-link govuk-link--no-underline" data-i18n="index:results.downloads.ixbrl.header">
                                 Filing
                             </a>
                             <img class="icon" src="/icons/info.svg" alt="Download icon" height="16" width="16">
-                            <span class="index-tooltip">
-                                <span data-i18n="index:results.downloads.ixbrl.description">The original inline XBRL filing.</span><br/>
-                                <a target="_blank" href="https://www.xbrl.org/guidance/xbrl-glossary/#ixbrl-report" data-i18n="index:results.downloads.learnMore">Learn more.</a>
-                            </span>
                         </span>
                     </div>
                 </div>
@@ -710,6 +677,93 @@
             });
         });
     });
+</script>
+<div id="shared-tooltip" class="shared-tooltip" role="tooltip" hidden></div>
+<script>
+    (function () {
+        const tooltipEl = document.getElementById('shared-tooltip');
+        if (!tooltipEl) return;
+        const FALLBACKS = {
+            'index:results.documentDateTooltip': 'This is the date associated with the document, typically the balance sheet date. This information may not be available for all entities.',
+            'index:results.dateFiledTooltip': 'The date on which the report was filed with Companies House Registry or FCA.',
+            'index:results.entityDormantTooltip': 'Whether the entity is reported as dormant in the filing. This information may not be available for all entities.',
+            'index:results.accountingStandardsAppliedTooltip': 'The accounting standards applied in preparing the report. This information may not be available for all entities.',
+            'index:results.accountsStatusAuditedOrUnauditedTooltip': 'Whether the accounts were audited or audit-exempt. This information may not be available for all entities.',
+            'index:results.accountsTypeTooltip': 'The type of accounts filed, such as full, filleted, or abridged. This information may not be available for all entities.',
+            'index:results.legalFormEntityTooltip': 'The legal form of the entity, such as Ltd, PLC, or LLP. This information may not be available for all entities.',
+            'index:results.downloads.csv.description': 'XBRL facts as CSV files in a zip report package.',
+            'index:results.downloads.json.description': 'XBRL facts as JSON files in a zip report package.',
+            'index:results.downloads.ixbrl.description': 'The original inline XBRL filing.'
+        };
+        let hideTimer = null;
+        let activeTrigger = null;
+
+        function translate(key, fallback) {
+            return typeof window.frcTranslate === 'function' ? window.frcTranslate(key, fallback) : fallback;
+        }
+
+        function showTooltip(trigger) {
+            if (hideTimer) {
+                clearTimeout(hideTimer);
+                hideTimer = null;
+            }
+            const key = trigger.getAttribute('data-tooltip-key');
+            if (!key) return;
+            activeTrigger = trigger;
+            const text = translate(key, FALLBACKS[key] || '');
+            tooltipEl.textContent = '';
+            const span = document.createElement('span');
+            span.textContent = text;
+            tooltipEl.appendChild(span);
+            const href = trigger.getAttribute('data-tooltip-href');
+            if (href) {
+                tooltipEl.appendChild(document.createElement('br'));
+                const link = document.createElement('a');
+                link.href = href;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.className = 'govuk-link';
+                link.textContent = translate('index:results.downloads.learnMore', 'Learn more.');
+                tooltipEl.appendChild(link);
+            }
+            tooltipEl.hidden = false;
+            const rect = trigger.getBoundingClientRect();
+            const alignLeft = trigger.getAttribute('data-tooltip-align') === 'left';
+            const tipWidth = tooltipEl.offsetWidth || 220;
+            let left = alignLeft ? rect.left : rect.right - tipWidth;
+            left = Math.max(8, Math.min(left, window.innerWidth - tipWidth - 8));
+            const top = Math.min(rect.bottom + 4, window.innerHeight - tooltipEl.offsetHeight - 8);
+            tooltipEl.style.left = left + 'px';
+            tooltipEl.style.top = Math.max(8, top) + 'px';
+        }
+
+        function scheduleHide() {
+            hideTimer = setTimeout(function () {
+                tooltipEl.hidden = true;
+                activeTrigger = null;
+            }, 120);
+        }
+
+        document.addEventListener('mouseover', function (e) {
+            const trigger = e.target.closest && e.target.closest('[data-tooltip-key]');
+            if (trigger) {
+                showTooltip(trigger);
+            }
+        });
+        document.addEventListener('mouseout', function (e) {
+            const trigger = e.target.closest && e.target.closest('[data-tooltip-key]');
+            if (trigger && trigger === activeTrigger && !trigger.contains(e.relatedTarget) && !tooltipEl.contains(e.relatedTarget)) {
+                scheduleHide();
+            }
+        });
+        tooltipEl.addEventListener('mouseenter', function () {
+            if (hideTimer) {
+                clearTimeout(hideTimer);
+                hideTimer = null;
+            }
+        });
+        tooltipEl.addEventListener('mouseleave', scheduleHide);
+    })();
 </script>
 </body>
 

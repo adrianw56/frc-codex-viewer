@@ -25,5 +25,5 @@ RUN ./gradlew build
 
 USER nobody
 
-CMD ["java","-jar","/build/libs/frc-codex.jar"]
+CMD ["java","-XX:MaxRAMPercentage=75.0","-jar","/build/libs/frc-codex.jar"]
 EXPOSE 8080
