@@ -40,6 +40,7 @@ class HomeControllerTest {
 	@AfterEach
 	void resetStubs() {
 		databaseManager.setStubbedSearchFilings(List.of());
+		databaseManager.setStubbedSearchFilingsCountOverride(null);
 		databaseManager.setFcaFilingsEnabled(true);
 		databaseManager.setFullTextSearchEnabled(false);
 		databaseManager.updateImportCutoffSettings(ImportCutoffSettings.disabled());
@@ -118,6 +119,35 @@ class HomeControllerTest {
 			.value(body -> {
 				assertThat(body).contains("Export results as CSV");
 				assertThat(body).contains("href=\"/export?searchText=Acme&amp;registryCode=CH\"");
+				assertThat(body).doesNotContain("data-tooltip-key=\"index:results.exportCsvLimitTooltip\"");
+				assertThat(body).doesNotContain("aria-label=\"Export limited to 50,000 results\"");
+			});
+	}
+
+	@Test
+	void searchResultsPageShowsExportLimitWarningWhenMoreThan50000Results() {
+		databaseManager.setStubbedSearchFilings(List.of(sampleFiling()));
+		databaseManager.setStubbedSearchFilingsCountOverride(50_000L);
+
+		restClient.get().uri("/?searchText=Acme")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).doesNotContain("data-tooltip-key=\"index:results.exportCsvLimitTooltip\"");
+				assertThat(body).doesNotContain("aria-label=\"Export limited to 50,000 results\"");
+			});
+
+		databaseManager.setStubbedSearchFilingsCountOverride(50_001L);
+
+		restClient.get().uri("/?searchText=Acme")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("data-tooltip-key=\"index:results.exportCsvLimitTooltip\"");
+				assertThat(body).contains("aria-label=\"Export limited to 50,000 results\"");
+				assertThat(body).contains("data-tooltip-key=\"index:results.exportCsvLimitTooltip\" data-export-limit-warning=\"true\"");
 			});
 	}
 

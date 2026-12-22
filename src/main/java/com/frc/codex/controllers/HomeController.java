@@ -342,6 +342,7 @@ public class HomeController {
 		List<Map.Entry<Integer,String>> pageLinks = buildPageLinks(searchFilingsResult);
 
 		model.addObject("filingsCount", String.format("%,d", searchFilingsResult.getTotalFilings()));
+		model.addObject("exportTruncated", searchFilingsResult.getTotalFilings() > EXPORT_MAX_ROWS);
 		model.addObject("message", message);
 		model.addObject("pageLinks", pageLinks);
 		model.addObject("searchFilingsRequest", searchFilingsRequest);

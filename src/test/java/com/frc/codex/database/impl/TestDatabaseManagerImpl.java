@@ -32,6 +32,7 @@ import com.frc.codex.model.companieshouse.CompaniesHouseArchive;
 @Profile("test")
 public class TestDatabaseManagerImpl implements DatabaseManager {
 	private List<Filing> stubbedSearchFilings = List.of();
+	private Long stubbedSearchFilingsCountOverride = null;
 	private LocalArchiveSettings localArchiveSettings = LocalArchiveSettings.disabled();
 	private ImportCutoffSettings importCutoffSettings = ImportCutoffSettings.disabled();
 	private boolean fcaFilingsEnabled = true;
@@ -42,6 +43,10 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 
 	public void setStubbedSearchFilings(List<Filing> filings) {
 		this.stubbedSearchFilings = filings == null ? List.of() : filings;
+	}
+
+	public void setStubbedSearchFilingsCountOverride(Long count) {
+		this.stubbedSearchFilingsCountOverride = count;
 	}
 
 	public void applyFilingResult(FilingResultRequest filingResultRequest) { }
@@ -169,6 +174,9 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 	}
 
 	public long getFilingsCount(SearchFilingsRequest searchFilingsRequest) {
+		if (stubbedSearchFilingsCountOverride != null) {
+			return stubbedSearchFilingsCountOverride;
+		}
 		return filteredStubbedSearchFilings(searchFilingsRequest).size();
 	}
 

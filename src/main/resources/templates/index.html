@@ -465,13 +465,22 @@
             <h3 class="govuk-heading-m" data-i18n="index:results.header">Results</h3>
             <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5rem;">
                 <h5 class="govuk-heading-s" style="margin-bottom: 0;"> <span th:text="${filingsCount}"></span> <span data-i18n="index:results.totalFilingsMatched">total filings matched.</span></h5>
-                <a th:href="${searchFilingsRequest.getExportLink()}"
-                   class="govuk-link govuk-body-s"
-                   download="search-results.csv"
-                   style="display: inline-flex; align-items: center; gap: 0.35rem;">
-                    <img class="icon" src="/icons/download.svg" alt="" height="16" width="16">
-                    <span data-i18n="index:results.exportCsv">Export results as CSV</span>
-                </a>
+                <span style="display: inline-flex; align-items: center; gap: 0.35rem;">
+                    <a th:href="${searchFilingsRequest.getExportLink()}"
+                       class="govuk-link govuk-body-s"
+                       download="search-results.csv"
+                       th:attr="data-tooltip-key=${exportTruncated} ? 'index:results.exportCsvLimitTooltip' : null, data-export-limit-warning=${exportTruncated} ? 'true' : null"
+                       style="display: inline-flex; align-items: center; gap: 0.35rem;">
+                        <img class="icon" src="/icons/download.svg" alt="" height="16" width="16">
+                        <span data-i18n="index:results.exportCsv">Export results as CSV</span>
+                    </a>
+                    <span th:if="${exportTruncated}"
+                          class="index-link"
+                          data-tooltip-key="index:results.exportCsvLimitTooltip"
+                          aria-label="Export limited to 50,000 results">
+                        <img class="icon" src="/icons/info.svg" alt="Warning icon" height="16" width="16">
+                    </span>
+                </span>
             </div>
             <div th:each="filing, iter : ${searchFilingsResult.getFilings()}" th:id="|result-${iter.index}|">
                 <hr/>
@@ -693,7 +702,9 @@
             'index:results.legalFormEntityTooltip': 'The legal form of the entity, such as Ltd, PLC, or LLP. This information may not be available for all entities.',
             'index:results.downloads.csv.description': 'XBRL facts as CSV files in a zip report package.',
             'index:results.downloads.json.description': 'XBRL facts as JSON files in a zip report package.',
-            'index:results.downloads.ixbrl.description': 'The original inline XBRL filing.'
+            'index:results.downloads.ixbrl.description': 'The original inline XBRL filing.',
+            'index:results.exportCsvLimitTooltip': 'Only the first 50,000 results will be exported. Refine your search to export fewer results.',
+            'index:results.exportCsvLimitConfirm': 'Your search matched more than 50,000 results. Only the first 50,000 results will be exported to CSV. Do you want to continue?'
         };
         let hideTimer = null;
         let activeTrigger = null;
@@ -763,6 +774,18 @@
             }
         });
         tooltipEl.addEventListener('mouseleave', scheduleHide);
+
+        document.querySelectorAll('a[data-export-limit-warning="true"]').forEach(function (link) {
+            link.addEventListener('click', function (event) {
+                const msg = translate(
+                    'index:results.exportCsvLimitConfirm',
+                    FALLBACKS['index:results.exportCsvLimitConfirm']
+                );
+                if (!window.confirm(msg)) {
+                    event.preventDefault();
+                }
+            });
+        });
     })();
 </script>
 </body>

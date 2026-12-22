@@ -77,6 +77,8 @@
     "entityDormant": "Entidad Inactiva: ",
     "entityDormantTooltip": "Si la entidad figura como inactiva en la presentación. Es posible que esta información no esté disponible para todas las entidades.",
     "exportCsv": "Exportar resultados como CSV",
+    "exportCsvLimitConfirm": "Su búsqueda coincidió con más de 50.000 resultados. Solo se exportarán los primeros 50.000 resultados a CSV. ¿Desea continuar?",
+    "exportCsvLimitTooltip": "Solo se exportarán los primeros 50.000 resultados. Refine su búsqueda para exportar menos resultados.",
     "header": "Resultados",
     "legalFormEntity": "Forma Jurídica: ",
     "legalFormEntityTooltip": "La forma jurídica de la entidad, como Ltd, PLC o LLP. Es posible que esta información no esté disponible para todas las entidades.",

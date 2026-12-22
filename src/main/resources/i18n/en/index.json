@@ -77,6 +77,8 @@
     "entityDormant": "Entity Dormant: ",
     "entityDormantTooltip": "Whether the entity is reported as dormant in the filing. This information may not be available for all entities.",
     "exportCsv": "Export results as CSV",
+    "exportCsvLimitConfirm": "Your search matched more than 50,000 results. Only the first 50,000 results will be exported to CSV. Do you want to continue?",
+    "exportCsvLimitTooltip": "Only the first 50,000 results will be exported. Refine your search to export fewer results.",
     "header": "Results",
     "legalFormEntity": "Legal Form: ",
     "legalFormEntityTooltip": "The legal form of the entity, such as Ltd, PLC, or LLP. This information may not be available for all entities.",

@@ -77,6 +77,8 @@
     "entityDormant": "Endid Segur: ",
     "entityDormantTooltip": "A yw'r endid yn cael ei adrodd fel un segur yn y ffeilio. Efallai na fydd y wybodaeth hon ar gael ar gyfer pob endid.",
     "exportCsv": "Allforio canlyniadau fel CSV",
+    "exportCsvLimitConfirm": "Mae eich chwiliad wedi cyfateb i fwy na 50,000 o ganlyniadau. Dim ond y 50,000 canlyniad cyntaf fydd yn cael eu hallforio i CSV. Ydych chi eisiau parhau?",
+    "exportCsvLimitTooltip": "Dim ond y 50,000 canlyniad cyntaf fydd yn cael eu hallforio. Mireiniwch eich chwiliad i allforio llai o ganlyniadau.",
     "header": "Canlyniadau",
     "legalFormEntity": "Ffurf Gyfreithiol: ",
     "legalFormEntityTooltip": "Ffurf gyfreithiol yr endid, fel Ltd, PLC neu LLP. Efallai na fydd y wybodaeth hon ar gael ar gyfer pob endid.",
