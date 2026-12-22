@@ -38,10 +38,12 @@ public interface FilingIndexProperties {
 	String openSearchIndexName();
 	String openSearchUsername();
 	String openSearchPassword();
+	String privacyNoticeUrl();
 	String s3IndexerUploadsBucketName();
 	String s3ResultsBucketName();
 	int searchMaximumPages();
 	int searchPageSize();
+	boolean showBetaBanner();
 	String sqsJobsQueueName();
 	String sqsResultsQueueName();
 	String streamDiscoveryDelayMetric();

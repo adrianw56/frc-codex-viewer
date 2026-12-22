@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
 import com.frc.codex.database.impl.TestDatabaseManagerImpl;
 import com.frc.codex.fulltext.FullTextHit;
 import com.frc.codex.fulltext.impl.TestFullTextSearchServiceImpl;
+import com.frc.codex.impl.TestFilingIndexPropertiesImpl;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.ImportCutoffSettings;
@@ -37,6 +38,9 @@ class HomeControllerTest {
 	@Autowired
 	private TestFullTextSearchServiceImpl fullTextSearchService;
 
+	@Autowired
+	private TestFilingIndexPropertiesImpl properties;
+
 	@AfterEach
 	void resetStubs() {
 		databaseManager.setStubbedSearchFilings(List.of());
@@ -45,6 +49,9 @@ class HomeControllerTest {
 		databaseManager.setFullTextSearchEnabled(false);
 		databaseManager.updateImportCutoffSettings(ImportCutoffSettings.disabled());
 		fullTextSearchService.reset();
+		properties.setSupportEmail(null);
+		properties.setPrivacyNoticeUrl(TestFilingIndexPropertiesImpl.DEFAULT_PRIVACY_NOTICE_URL);
+		properties.setShowBetaBanner(true);
 	}
 
 	@Test
@@ -64,6 +71,136 @@ class HomeControllerTest {
 				assertThat(body).contains("UK iXBRL Viewer");
 				assertThat(body).doesNotContain("const translationResources =");
 				assertThat(body).contains("supportedLanguages");
+				assertThat(body).contains("href=\"/user-guide\"");
+				assertThat(body).doesNotContain("href=\"/User_Guide.pdf\"");
+			});
+	}
+
+	@Test
+	void userGuidePageRendersHtmlGuideAndScreenshots() {
+		var pageResult = restClient.get().uri("/user-guide")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.returnResult();
+		String body = pageResult.getResponseBody();
+		assertThat(body).contains("User Guide - UK iXBRL Viewer");
+		assertThat(body).contains("Free Text Search");
+		assertThat(body).contains("Advanced Search &amp; Taxonomy Filters");
+		assertThat(body).contains("Exporting Search Results to CSV");
+		assertThat(body).contains("/images/user-guide/search-form-mobile.png");
+		assertThat(body).contains("/images/user-guide/search-results-desktop.png");
+		assertThat(body).contains("https://docs.ukixbrlviewer.org.uk/en/latest/");
+		assertThat(body).doesNotContainIgnoringCase("fork");
+
+		var cssMatcher = java.util.regex.Pattern.compile("(/style-[a-f0-9]+\\.css)").matcher(body);
+		assertThat(cssMatcher.find()).isTrue();
+		restClient.get().uri(cssMatcher.group(1))
+			.exchange()
+			.expectStatus().isOk()
+			.expectHeader().contentTypeCompatibleWith("text/css")
+			.expectHeader().value("Cache-Control", cc -> assertThat(cc).contains("public"));
+
+		restClient.get().uri("/images/user-guide/search-form-mobile.png")
+			.exchange()
+			.expectStatus().isOk()
+			.expectHeader().contentType("image/png");
+	}
+
+	@Test
+	void legacyUserGuidePdfRedirectsToHtmlUserGuide() {
+		restClient.get().uri("/User_Guide.pdf")
+			.exchange()
+			.expectStatus().isOk()
+			.expectHeader().contentTypeCompatibleWith("text/html")
+			.expectBody(String.class)
+			.value(body -> assertThat(body).contains("User Guide - UK iXBRL Viewer"));
+	}
+
+	@Test
+	void contactUsUsesConfiguredSupportEmailAndFooterUsesConfiguredPrivacyNoticeUrl() {
+		properties.setSupportEmail("support@example.org");
+		properties.setPrivacyNoticeUrl("https://example.org/privacy");
+
+		restClient.get().uri("/help")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("href=\"mailto:support@example.org\"");
+				assertThat(body).contains("support@example.org");
+				assertThat(body).contains("href=\"https://example.org/privacy\"");
+				assertThat(body).doesNotContain("Stakeholder_Engagement_Privacy_Notice");
+			});
+
+		properties.setPrivacyNoticeUrl(null);
+		restClient.get().uri("/")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> assertThat(body).doesNotContain("data-i18n=\"fragments:privacyNotice\""));
+	}
+
+	@Test
+	void betaBannerShownByDefaultAndHiddenWhenDisabled() {
+		restClient.get().uri("/")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> assertThat(body).contains("class=\"govuk-phase-banner\""));
+
+		properties.setShowBetaBanner(false);
+		restClient.get().uri("/")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> assertThat(body).doesNotContain("class=\"govuk-phase-banner\""));
+
+		restClient.get().uri("/user-guide")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> assertThat(body).doesNotContain("class=\"govuk-phase-banner\""));
+	}
+
+	@Test
+	void accessibilityStatementPageAndLegacyPdfRedirectWork() {
+		properties.setSupportEmail("a11y@example.org");
+
+		restClient.get().uri("/accessibility-statement")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("Accessibility Statement - UK iXBRL Viewer");
+				assertThat(body).contains("href=\"mailto:a11y@example.org\"");
+				assertThat(body).contains("id=\"dark-mode\"");
+				assertThat(body).contains("aria-label=\"Toggle dark mode\"");
+			});
+
+		restClient.get().uri("/UK_iXBRL_Viewer_Accessibility_Statement_January_2025.pdf")
+			.exchange()
+			.expectStatus().isOk()
+			.expectHeader().contentTypeCompatibleWith("text/html")
+			.expectBody(String.class)
+			.value(body -> assertThat(body).contains("Accessibility Statement - UK iXBRL Viewer"));
+	}
+
+	@Test
+	void searchPageUsesAccessibleHeadingsAndTooltipButtons() {
+		databaseManager.setStubbedSearchFilings(List.of(sampleFiling()));
+
+		restClient.get().uri("/?searchText=Acme")
+			.exchange()
+			.expectStatus().isOk()
+			.expectBody(String.class)
+			.value(body -> {
+				assertThat(body).contains("<h2 class=\"govuk-heading-m\" data-i18n=\"index:results.header\">Results</h2>");
+				assertThat(body).doesNotContain("<h1 class=\"govuk-fieldset__legend\">");
+				assertThat(body).contains("class=\"index-link tooltip-trigger-btn\"");
+				assertThat(body).contains("aria-label=\"Toggle dark mode\"");
+				assertThat(body).contains("href=\"/accessibility-statement\"");
+				assertThat(body).doesNotContain("UK_iXBRL_Viewer_Accessibility_Statement_January_2025.pdf");
 			});
 	}
 

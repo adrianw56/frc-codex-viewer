@@ -9,8 +9,8 @@
 <header th:replace="~{fragments :: header}"></header>
 <div class="govuk-width-container">
     <div th:replace="~{fragments :: banner-beta}"></div>
-    <main class="govuk-main-wrapper">
-        <h1 class="govuk-heading-l" id="main-content" data-i18n="help:contactUs">Contact Us</h1>
+    <main class="govuk-main-wrapper" id="main-content" tabindex="-1">
+        <h1 class="govuk-heading-l" data-i18n="help:contactUs">Contact Us</h1>
         <div th:if="${success == true}" class="govuk-notification-banner govuk-notification-banner--success" role="alert" aria-labelledby="govuk-notification-banner-title" data-module="govuk-notification-banner">
             <div class="govuk-notification-banner__header">
                 <h2 class="govuk-notification-banner__title" id="govuk-notification-banner-title" data-i18n="help:success">

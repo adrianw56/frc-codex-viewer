@@ -7,7 +7,7 @@
 <header th:replace="~{fragments :: header}"></header>
 <div class="govuk-width-container">
     <div th:replace="~{fragments :: banner-beta}"></div>
-    <main class="govuk-main-wrapper">
+    <main class="govuk-main-wrapper" id="main-content" tabindex="-1">
         <details class="govuk-details">
             <summary class="govuk-details__summary">
                 <span class="govuk-details__summary-text" data-i18n="index:whatXbrlSummary">
@@ -17,13 +17,13 @@
             <div class="govuk-details__text">
             <span data-i18n="index:whatXbrlDetails" class="pre-line">XBRL (eXtensible Business Reporting Language), is the international standard for exchanging structured data in machine-readable format. iXBRL, or Inline XBRL, is an extension of XBRL that enables a single report to provide both human-readable and machine-readable data.
                 In the UK, iXBRL is used to tag accounts and other business information in annual reports using Taxonomy published by Standard Setters: Financial Reporting Council or other applicable bodies and submit them as iXBRL reports to the UK Business Register: Companies House; Securities Regulator: Financial Conduct Authority; Tax Authority: HM Revenue & Customs, Charities Regulator: Charity Commission for England and Wales.
-                With UK iXBRL Viewer, you can access machine-readable structured data (XBRL facts) from tagged iXBRL reports available in the Companies House Registry and the National Storage Mechanism. For more information on the UK iXBRL Viewer, please see the</span> <a href="/User_Guide.pdf" data-i18n="index:userGuide" target="_blank" rel="noopener noreferrer">User Guide</a>.<br/><br/>
+                With UK iXBRL Viewer, you can access machine-readable structured data (XBRL facts) from tagged iXBRL reports available in the Companies House Registry and the National Storage Mechanism. For more information on the UK iXBRL Viewer, please see the</span> <a class="govuk-link" href="/user-guide" data-i18n="index:userGuide">User Guide</a>.<br/><br/>
                 <span data-i18n="index:whatXbrlDetailsNote" class="pre-line">
                 Please note that this service only searches for annual reports that are in iXBRL format. If you are unable to find the report, please go to the </span> <a href="https://www.gov.uk/get-information-about-a-company" data-i18n="index:companiesHouseSearchPage">Companies House Search page </a>
                 <span data-i18n="index:whatXbrlDetailsNoteOr" class="pre-line">or</span> <a href="https://www.fca.org.uk/markets/primary-markets/regulatory-disclosures/national-storage-mechanism" data-i18n="index:nationalStorageMechanism">National Storage Mechanism</a>.
             </div>
         </details>
-        <h1 class="govuk-heading-l" id="main-content" data-i18n="index:searchFilings">Search Filings</h1>
+        <h1 class="govuk-heading-l" data-i18n="index:searchFilings">Search Filings</h1>
         <div th:if="${importCutoffSettings != null && importCutoffSettings.isActive()}" id="import-cutoff-notice" class="govuk-inset-text">
             <th:block th:if="${importCutoffSettings.applyToDocumentDate()}">
                 <span data-i18n="index:importCutoff.bothDatesPrefix">Only filings with a filing date and document date on or after</span>
@@ -49,15 +49,16 @@
                        th:field="*{searchText}">
             </div>
             <fieldset class="govuk-fieldset">
-                <legend class="govuk-fieldset__legend govuk-fieldset__legend--l">
-                    <h1 class="govuk-fieldset__legend"> <span data-i18n="index:dateFiled.header"> Date Filed </span>
-                        <span class="index-link">
-                                <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                <span class="index-tooltip index-tooltip-left">
-                                    <span class="original-text" data-i18n="index:results.dateFiledTooltip">The date on which the report was filed with Companies House Registry or FCA.</span>
-                                </span>
+                <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">
+                    <span data-i18n="index:dateFiled.header">Date Filed</span>
+                    <span class="index-link">
+                        <button type="button" class="tooltip-trigger-btn" aria-label="About Date Filed">
+                            <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                        </button>
+                        <span class="index-tooltip index-tooltip-left" role="tooltip">
+                            <span class="original-text" data-i18n="index:results.dateFiledTooltip">The date on which the report was filed with Companies House Registry or FCA.</span>
                         </span>
-                    </h1>
+                    </span>
                 </legend>
                 <div class="govuk-grid-row">
                     <div class="govuk-grid-column-one-half">
@@ -180,8 +181,10 @@
                         <label class="govuk-label" for="full-text-query">
                             <span data-i18n="index:freeTextSearch.queryLabel">Search inside filing text</span>
                             <span class="index-link">
-                                <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                <span class="index-tooltip index-tooltip-left index-tooltip-wide">
+                                <button type="button" class="tooltip-trigger-btn" aria-label="About Free text search query syntax">
+                                    <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                </button>
+                                <span class="index-tooltip index-tooltip-left index-tooltip-wide" role="tooltip">
                                     <span class="original-text pre-line" data-i18n="index:freeTextSearch.tooltip">Matches words anywhere in indexed filings (English stemming applies, e.g. director matches directors).
 &bull; Exact phrase: "going concern"
 &bull; Prefix wildcard: audit*
@@ -223,8 +226,10 @@
                         <legend class="govuk-fieldset__legend govuk-fieldset__legend--m">
                             <span data-i18n="index:documentDate.header">Document Date</span>
                             <span class="index-link">
-                                <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                <span class="index-tooltip index-tooltip-left">
+                                <button type="button" class="tooltip-trigger-btn" aria-label="About Document Date">
+                                    <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                </button>
+                                <span class="index-tooltip index-tooltip-left" role="tooltip">
                                     <span class="original-text" data-i18n="index:results.documentDateTooltip">This is the date associated with the document, typically the balance sheet date. This information may not be available for all entities.</span>
                                 </span>
                             </span>
@@ -317,8 +322,10 @@
                                 <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
                                     <span data-i18n="index:advancedSearch.entityDormant">Entity Dormant</span>
                                     <span class="index-link">
-                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                        <span class="index-tooltip index-tooltip-left">
+                                        <button type="button" class="tooltip-trigger-btn" aria-label="About Entity Dormant">
+                                            <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                        </button>
+                                        <span class="index-tooltip index-tooltip-left" role="tooltip">
                                             <span class="original-text" data-i18n="index:results.entityDormantTooltip">Whether the entity is reported as dormant in the filing. This information may not be available for all entities.</span>
                                         </span>
                                     </span>
@@ -344,8 +351,10 @@
                                 <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
                                     <span data-i18n="index:advancedSearch.accountingStandardsApplied">Accounting Standards Applied</span>
                                     <span class="index-link">
-                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                        <span class="index-tooltip index-tooltip-left">
+                                        <button type="button" class="tooltip-trigger-btn" aria-label="About Accounting Standards Applied">
+                                            <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                        </button>
+                                        <span class="index-tooltip index-tooltip-left" role="tooltip">
                                             <span class="original-text" data-i18n="index:results.accountingStandardsAppliedTooltip">The accounting standards applied in preparing the report. This information may not be available for all entities.</span>
                                         </span>
                                     </span>
@@ -371,8 +380,10 @@
                                 <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
                                     <span data-i18n="index:advancedSearch.accountsStatusAuditedOrUnaudited">Accounts Status (Audited or Unaudited)</span>
                                     <span class="index-link">
-                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                        <span class="index-tooltip index-tooltip-left">
+                                        <button type="button" class="tooltip-trigger-btn" aria-label="About Accounts Status">
+                                            <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                        </button>
+                                        <span class="index-tooltip index-tooltip-left" role="tooltip">
                                             <span class="original-text" data-i18n="index:results.accountsStatusAuditedOrUnauditedTooltip">Whether the accounts were audited or audit-exempt. This information may not be available for all entities.</span>
                                         </span>
                                     </span>
@@ -398,8 +409,10 @@
                                 <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
                                     <span data-i18n="index:advancedSearch.accountsType">Accounts Type</span>
                                     <span class="index-link">
-                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                        <span class="index-tooltip index-tooltip-left">
+                                        <button type="button" class="tooltip-trigger-btn" aria-label="About Accounts Type">
+                                            <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                        </button>
+                                        <span class="index-tooltip index-tooltip-left" role="tooltip">
                                             <span class="original-text" data-i18n="index:results.accountsTypeTooltip">The type of accounts filed, such as full, filleted, or abridged. This information may not be available for all entities.</span>
                                         </span>
                                     </span>
@@ -425,8 +438,10 @@
                                 <legend class="govuk-fieldset__legend govuk-fieldset__legend--s">
                                     <span data-i18n="index:advancedSearch.legalFormEntity">Legal Form Entity</span>
                                     <span class="index-link">
-                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                        <span class="index-tooltip index-tooltip-left">
+                                        <button type="button" class="tooltip-trigger-btn" aria-label="About Legal Form Entity">
+                                            <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                        </button>
+                                        <span class="index-tooltip index-tooltip-left" role="tooltip">
                                             <span class="original-text" data-i18n="index:results.legalFormEntityTooltip">The legal form of the entity, such as Ltd, PLC, or LLP. This information may not be available for all entities.</span>
                                         </span>
                                     </span>
@@ -462,9 +477,9 @@
             <i th:text="${message}"></i>
         </p>
         <div th:if="${searchFilingsResult.getFilings() != null && searchFilingsResult.getFilings().size() > 0}" class="search-result">
-            <h3 class="govuk-heading-m" data-i18n="index:results.header">Results</h3>
+            <h2 class="govuk-heading-m" data-i18n="index:results.header">Results</h2>
             <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5rem;">
-                <h5 class="govuk-heading-s" style="margin-bottom: 0;"> <span th:text="${filingsCount}"></span> <span data-i18n="index:results.totalFilingsMatched">total filings matched.</span></h5>
+                <p class="govuk-heading-s" style="margin-bottom: 0;"> <span th:text="${filingsCount}"></span> <span data-i18n="index:results.totalFilingsMatched">total filings matched.</span></p>
                 <span style="display: inline-flex; align-items: center; gap: 0.35rem;">
                     <a th:href="${searchFilingsRequest.getExportLink()}"
                        class="govuk-link govuk-body-s"
@@ -474,12 +489,13 @@
                         <img class="icon" src="/icons/download.svg" alt="" height="16" width="16">
                         <span data-i18n="index:results.exportCsv">Export results as CSV</span>
                     </a>
-                    <span th:if="${exportTruncated}"
-                          class="index-link"
-                          data-tooltip-key="index:results.exportCsvLimitTooltip"
-                          aria-label="Export limited to 50,000 results">
-                        <img class="icon" src="/icons/info.svg" alt="Warning icon" height="16" width="16">
-                    </span>
+                    <button th:if="${exportTruncated}"
+                            type="button"
+                            class="index-link tooltip-trigger-btn"
+                            data-tooltip-key="index:results.exportCsvLimitTooltip"
+                            aria-label="Export limited to 50,000 results">
+                        <img class="icon" src="/icons/info.svg" alt="" height="16" width="16">
+                    </button>
                 </span>
             </div>
             <div th:each="filing, iter : ${searchFilingsResult.getFilings()}" th:id="|result-${iter.index}|">
@@ -508,17 +524,17 @@
                             </dl>
                             <dl style="flex-basis: 28%;">
                                 <dt><span data-i18n="index:results.documentDate">Document Date:</span>
-                                    <span class="index-link" data-tooltip-key="index:results.documentDateTooltip" data-tooltip-align="left">
-                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                    </span>
+                                    <button type="button" class="index-link tooltip-trigger-btn" aria-label="About Document Date" data-tooltip-key="index:results.documentDateTooltip" data-tooltip-align="left">
+                                        <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                    </button>
                                 </dt>
                                 <dd th:text="${filing.displayDocumentDate()}"></dd>
                             </dl>
                             <dl style="flex-basis: 17%;">
                                 <dt><span data-i18n="index:results.dateFiled">Date Filed:</span>
-                                    <span class="index-link" data-tooltip-key="index:results.dateFiledTooltip" data-tooltip-align="left">
-                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                    </span>
+                                    <button type="button" class="index-link tooltip-trigger-btn" aria-label="About Date Filed" data-tooltip-key="index:results.dateFiledTooltip" data-tooltip-align="left">
+                                        <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                    </button>
                                 </dt>
                                 <dd th:text="${filing.displayFilingDate()}"></dd>
                             </dl>
@@ -526,41 +542,41 @@
                         <div style="display:flex;flex-wrap: wrap;justify-content: space-between;margin-top: 0.5rem;">
                             <dl style="flex-basis: 33%;">
                                 <dt><span data-i18n="index:results.entityDormant">Entity Dormant:</span>
-                                    <span class="index-link" data-tooltip-key="index:results.entityDormantTooltip" data-tooltip-align="left">
-                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                    </span>
+                                    <button type="button" class="index-link tooltip-trigger-btn" aria-label="About Entity Dormant" data-tooltip-key="index:results.entityDormantTooltip" data-tooltip-align="left">
+                                        <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                    </button>
                                 </dt>
                                 <dd th:text="${filing.displayEntityDormant()}"></dd>
                             </dl>
                             <dl style="flex-basis: 33%;">
                                 <dt><span data-i18n="index:results.accountingStandardsApplied">Accounting Standards:</span>
-                                    <span class="index-link" data-tooltip-key="index:results.accountingStandardsAppliedTooltip" data-tooltip-align="left">
-                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                    </span>
+                                    <button type="button" class="index-link tooltip-trigger-btn" aria-label="About Accounting Standards" data-tooltip-key="index:results.accountingStandardsAppliedTooltip" data-tooltip-align="left">
+                                        <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                    </button>
                                 </dt>
                                 <dd th:text="${filing.displayAccountingStandardsApplied()}"></dd>
                             </dl>
                             <dl style="flex-basis: 33%;">
                                 <dt><span data-i18n="index:results.accountsStatusAuditedOrUnaudited">Audit Status:</span>
-                                    <span class="index-link" data-tooltip-key="index:results.accountsStatusAuditedOrUnauditedTooltip" data-tooltip-align="left">
-                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                    </span>
+                                    <button type="button" class="index-link tooltip-trigger-btn" aria-label="About Audit Status" data-tooltip-key="index:results.accountsStatusAuditedOrUnauditedTooltip" data-tooltip-align="left">
+                                        <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                    </button>
                                 </dt>
                                 <dd th:text="${filing.displayAccountsStatusAuditedOrUnaudited()}"></dd>
                             </dl>
                             <dl style="flex-basis: 33%;">
                                 <dt><span data-i18n="index:results.accountsType">Accounts Type:</span>
-                                    <span class="index-link" data-tooltip-key="index:results.accountsTypeTooltip" data-tooltip-align="left">
-                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                    </span>
+                                    <button type="button" class="index-link tooltip-trigger-btn" aria-label="About Accounts Type" data-tooltip-key="index:results.accountsTypeTooltip" data-tooltip-align="left">
+                                        <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                    </button>
                                 </dt>
                                 <dd th:text="${filing.displayAccountsType()}"></dd>
                             </dl>
                             <dl style="flex-basis: 33%;">
                                 <dt><span data-i18n="index:results.legalFormEntity">Legal Form:</span>
-                                    <span class="index-link" data-tooltip-key="index:results.legalFormEntityTooltip" data-tooltip-align="left">
-                                        <img class="icon" src="/icons/info.svg" alt="Info icon" height="16" width="16">
-                                    </span>
+                                    <button type="button" class="index-link tooltip-trigger-btn" aria-label="About Legal Form" data-tooltip-key="index:results.legalFormEntityTooltip" data-tooltip-align="left">
+                                        <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                    </button>
                                 </dt>
                                 <dd th:text="${filing.displayLegalFormEntity()}"></dd>
                             </dl>
@@ -577,30 +593,36 @@
                             </a>
                         </div>
                         <div>
-                            <img class="icon" src="/icons/download.svg" alt="Download icon" height="16" width="16">
+                            <img class="icon" src="/icons/download.svg" alt="" aria-hidden="true" height="16" width="16">
                             <b data-i18n="index:results.downloads.header">Downloads:</b>
                         </div>
                         <span th:if="${!(filing.isCompleted() && filing.getOimDirectory() == null)}">
-                            <span class="index-link" data-tooltip-key="index:results.downloads.csv.description" data-tooltip-href="https://www.xbrl.org/guidance/xbrl-glossary/#xbrl-csv-report">
+                            <span class="index-link">
                                 <a th:href="${filing.getXbrlCsvUrl()}" class="govuk-link govuk-link--no-underline" data-i18n="index:results.downloads.csv.header">
                                     xBRL-CSV
                                 </a>
-                                <img class="icon" src="/icons/info.svg" alt="Download icon" height="16" width="16">
+                                <button type="button" class="tooltip-trigger-btn" aria-label="About xBRL-CSV" data-tooltip-key="index:results.downloads.csv.description" data-tooltip-href="https://www.xbrl.org/guidance/xbrl-glossary/#xbrl-csv-report">
+                                    <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                </button>
                             </span>
                             |
-                            <span class="index-link" data-tooltip-key="index:results.downloads.json.description" data-tooltip-href="https://www.xbrl.org/guidance/xbrl-glossary/#xbrl-json-report">
+                            <span class="index-link">
                                 <a th:href="${filing.getXbrlJsonUrl()}" class="govuk-link govuk-link--no-underline" data-i18n="index:results.downloads.json.header">
                                     xBRL-JSON
                                 </a>
-                                <img class="icon" src="/icons/info.svg" alt="Download icon" height="16" width="16">
+                                <button type="button" class="tooltip-trigger-btn" aria-label="About xBRL-JSON" data-tooltip-key="index:results.downloads.json.description" data-tooltip-href="https://www.xbrl.org/guidance/xbrl-glossary/#xbrl-json-report">
+                                    <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                                </button>
                             </span>
                             |
                         </span>
-                        <span class="index-link" data-tooltip-key="index:results.downloads.ixbrl.description" data-tooltip-href="https://www.xbrl.org/guidance/xbrl-glossary/#ixbrl-report">
+                        <span class="index-link">
                             <a th:href="${filing.getIxbrlDownloadUrl()}" class="govuk-link govuk-link--no-underline" data-i18n="index:results.downloads.ixbrl.header">
                                 Filing
                             </a>
-                            <img class="icon" src="/icons/info.svg" alt="Download icon" height="16" width="16">
+                            <button type="button" class="tooltip-trigger-btn" aria-label="About Filing download" data-tooltip-key="index:results.downloads.ixbrl.description" data-tooltip-href="https://www.xbrl.org/guidance/xbrl-glossary/#ixbrl-report">
+                                <img class="icon" src="/icons/info.svg" alt="" aria-hidden="true" height="16" width="16">
+                            </button>
                         </span>
                     </div>
                 </div>
@@ -629,7 +651,8 @@
                             <a class="govuk-link govuk-pagination__link"
                                th:if="${pageLink.getKey() != null}"
                                th:text="${pageLink.getKey()} ?: '&ctdot;'"
-                               th:href="${searchFilingsRequest.getLink(pageLink.getKey())}">
+                               th:href="${searchFilingsRequest.getLink(pageLink.getKey())}"
+                               th:attr="aria-current=${pageLink.getValue() == 'govuk-pagination__item--current'} ? 'page' : null">
                                 &ctdot;
                             </a>
                             <span th:if="${pageLink.getKey() == null}">&ctdot;</span>
@@ -668,8 +691,9 @@
     // Scroll to search result, if on page
     const element = document.getElementById('result-0');
     if (element) {
+        const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         element.scrollIntoView({
-            behavior: 'smooth',
+            behavior: reduceMotion ? 'auto' : 'smooth',
             block: 'center',
         });
     }
@@ -708,6 +732,8 @@
         };
         let hideTimer = null;
         let activeTrigger = null;
+        let pinnedByClick = false;
+        let lastTouchTime = 0;
 
         function translate(key, fallback) {
             return typeof window.frcTranslate === 'function' ? window.frcTranslate(key, fallback) : fallback;
@@ -720,7 +746,11 @@
             }
             const key = trigger.getAttribute('data-tooltip-key');
             if (!key) return;
+            if (activeTrigger && activeTrigger !== trigger) {
+                activeTrigger.removeAttribute('aria-describedby');
+            }
             activeTrigger = trigger;
+            activeTrigger.setAttribute('aria-describedby', 'shared-tooltip');
             const text = translate(key, FALLBACKS[key] || '');
             tooltipEl.textContent = '';
             const span = document.createElement('span');
@@ -748,16 +778,34 @@
             tooltipEl.style.top = Math.max(8, top) + 'px';
         }
 
-        function scheduleHide() {
-            hideTimer = setTimeout(function () {
-                tooltipEl.hidden = true;
-                activeTrigger = null;
-            }, 120);
+        function hideTooltip() {
+            if (hideTimer) {
+                clearTimeout(hideTimer);
+                hideTimer = null;
+            }
+            if (activeTrigger) {
+                activeTrigger.removeAttribute('aria-describedby');
+            }
+            tooltipEl.hidden = true;
+            activeTrigger = null;
+            pinnedByClick = false;
         }
 
+        function scheduleHide() {
+            if (pinnedByClick) return;
+            hideTimer = setTimeout(hideTooltip, 120);
+        }
+
+        document.addEventListener('touchstart', function () {
+            lastTouchTime = Date.now();
+        }, { passive: true });
         document.addEventListener('mouseover', function (e) {
+            if (Date.now() - lastTouchTime < 500) return;
             const trigger = e.target.closest && e.target.closest('[data-tooltip-key]');
             if (trigger) {
+                if (activeTrigger !== trigger) {
+                    pinnedByClick = false;
+                }
                 showTooltip(trigger);
             }
         });
@@ -765,6 +813,49 @@
             const trigger = e.target.closest && e.target.closest('[data-tooltip-key]');
             if (trigger && trigger === activeTrigger && !trigger.contains(e.relatedTarget) && !tooltipEl.contains(e.relatedTarget)) {
                 scheduleHide();
+            }
+        });
+        document.addEventListener('click', function (e) {
+            const trigger = e.target.closest && e.target.closest('[data-tooltip-key]');
+            if (trigger && trigger.tagName !== 'A') {
+                e.preventDefault();
+                if (pinnedByClick && !tooltipEl.hidden && activeTrigger === trigger) {
+                    hideTooltip();
+                } else {
+                    pinnedByClick = true;
+                    showTooltip(trigger);
+                }
+                return;
+            }
+            if (!tooltipEl.hidden && !tooltipEl.contains(e.target)) {
+                hideTooltip();
+            }
+        });
+        document.addEventListener('focusin', function (e) {
+            const trigger = e.target.closest && e.target.closest('[data-tooltip-key]');
+            if (trigger) {
+                showTooltip(trigger);
+            }
+        });
+        document.addEventListener('focusout', function (e) {
+            const trigger = e.target.closest && e.target.closest('[data-tooltip-key]');
+            if (trigger && trigger === activeTrigger && !tooltipEl.contains(e.relatedTarget)) {
+                scheduleHide();
+            }
+        });
+        tooltipEl.addEventListener('focusout', function (e) {
+            if (!tooltipEl.contains(e.relatedTarget) && e.relatedTarget !== activeTrigger) {
+                scheduleHide();
+            }
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                if (!tooltipEl.hidden) {
+                    hideTooltip();
+                }
+                if (document.activeElement && document.activeElement.classList.contains('tooltip-trigger-btn')) {
+                    document.activeElement.blur();
+                }
             }
         });
         tooltipEl.addEventListener('mouseenter', function () {

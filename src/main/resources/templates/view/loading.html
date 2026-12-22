@@ -7,25 +7,26 @@
 <script th:replace="~{fragments :: script-govuk-frontend-supported}"></script>
 <a th:replace="~{fragments :: link-skip-to-main}"></a>
 <header th:replace="~{fragments :: header}"></header>
-<div class="loading-window">
+<main id="main-content" tabindex="-1" class="loading-window">
     <div class="preview-container">
         <iframe
                 th:src="${iframeSrc}"
+                title="Filing document preview"
                 frameBorder="0">
         </iframe>
     </div>
-    <div class="loading-container">
+    <div class="loading-container" role="status" aria-live="polite">
         <div>
-            <h2 class="govuk-heading-m" style="margin:0;" data-i18n="loading:status">Loading...</h2>
+            <h1 class="govuk-heading-m" style="margin:0;" data-i18n="loading:status">Loading...</h1>
             <p class="govuk-body" style="margin:0;" data-i18n="loading:pleaseWait">
                 This viewer is currently being generated. Please wait a moment...
             </p>
         </div>
         <div>
-            <img class="icon" src="/icons/loading.svg" alt="Loading icon"/>
+            <img class="icon" src="/icons/loading.svg" alt="" aria-hidden="true"/>
         </div>
     </div>
-</div>
+</main>
 <script type="module">
     // Redirect to the wait page
     window.location.href = 'wait' + window.location.hash;

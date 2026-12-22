@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en" class="govuk-template">
+<head th:replace="~{fragments :: head (~{ :: title})}">
+    <title data-i18n="accessibilityStatement:pageTitle">Accessibility Statement - UK iXBRL Viewer</title>
+</head>
+<body class="govuk-template__body">
+<script th:replace="~{fragments :: script-govuk-frontend-supported}"></script>
+<a th:replace="~{fragments :: link-skip-to-main}"></a>
+<header th:replace="~{fragments :: header}"></header>
+
+<div class="govuk-width-container">
+    <div th:replace="~{fragments :: banner-beta}"></div>
+
+    <main class="govuk-main-wrapper" id="main-content" tabindex="-1">
+        <div class="guide-back-row">
+            <a href="/" class="govuk-back-link" data-i18n="accessibilityStatement:backToSearch">Back to Search Filings</a>
+        </div>
+
+        <div class="guide-hero">
+            <span class="guide-eyebrow">UK iXBRL Viewer</span>
+            <h1 class="govuk-heading-xl" data-i18n="accessibilityStatement:title">Accessibility Statement</h1>
+            <p class="govuk-body-l guide-lead">
+                We want as many people as possible to be able to use the UK iXBRL Viewer, regardless of ability or assistive technology.
+            </p>
+        </div>
+
+        <div class="guide-content">
+            <section class="guide-section">
+                <h2 class="govuk-heading-l">Using this service</h2>
+                <p class="govuk-body">
+                    This accessibility statement applies to the UK iXBRL Viewer web application. It is designed so that you should be able to:
+                </p>
+                <ul class="govuk-list govuk-list--bullet">
+                    <li>change colours, contrast levels, and fonts using browser or device settings, or switch between light and dark mode using the header theme toggle</li>
+                    <li>navigate the search interface, user guide, and supporting pages using just a keyboard</li>
+                    <li>navigate the service using speech recognition software</li>
+                    <li>listen to most of the service using a screen reader (including recent versions of JAWS, NVDA, and VoiceOver)</li>
+                    <li>use the service on mobile, tablet, and desktop screen sizes without horizontal scrolling</li>
+                </ul>
+            </section>
+
+            <section class="guide-section">
+                <h2 class="govuk-heading-l">How accessible this service is</h2>
+                <p class="govuk-body">
+                    We know some parts of the service are not fully accessible:
+                </p>
+                <ul class="govuk-list govuk-list--bullet">
+                    <li>Some iXBRL company reports retrieved from the Companies House Registry or the Financial Conduct Authority’s National Storage Mechanism (NSM) are not fully accessible. These documents are supplied by third-party filers and cannot be altered by this service.</li>
+                    <li>Zooming up to 400% inside the embedded Arelle iXBRL Viewer may require horizontal scrolling for wide financial tables.</li>
+                </ul>
+            </section>
+
+            <section class="guide-section">
+                <h2 class="govuk-heading-l">Feedback and reporting accessibility problems</h2>
+                <p class="govuk-body">
+                    We are always looking to improve the accessibility of this service. If you find any problems not listed on this page, need information in a different format, or think we are not meeting accessibility requirements, please get in touch:
+                </p>
+                <ul class="govuk-list govuk-list--bullet">
+                    <li th:if="${supportEmail != null}">
+                        Email: <a class="govuk-link" th:href="'mailto:' + ${supportEmail}" th:text="${supportEmail}"></a>
+                    </li>
+                    <li>
+                        Online: <a class="govuk-link" href="/help">Contact Us</a>
+                    </li>
+                </ul>
+            </section>
+
+            <section class="guide-section">
+                <h2 class="govuk-heading-l">Enforcement procedure</h2>
+                <p class="govuk-body">
+                    The Equality and Human Rights Commission (EHRC) is responsible for enforcing the Public Sector Bodies (Websites and Mobile Applications) (No. 2) Accessibility Regulations 2018 (the ‘accessibility regulations’). If you are not happy with how we respond to your complaint, contact the
+                    <a class="govuk-link" href="https://www.equalityadvisoryservice.com/" target="_blank" rel="noopener noreferrer">Equality Advisory and Support Service (EASS)</a>.
+                </p>
+            </section>
+
+            <section class="guide-section">
+                <h2 class="govuk-heading-l">Technical information about this website’s accessibility</h2>
+                <p class="govuk-body">
+                    We are committed to making the UK iXBRL Viewer accessible in accordance with the Public Sector Bodies (Websites and Mobile Applications) (No. 2) Accessibility Regulations 2018.
+                </p>
+                <h3 class="govuk-heading-m">Compliance status</h3>
+                <p class="govuk-body">
+                    This website is partially compliant with the
+                    <a class="govuk-link" href="https://www.w3.org/TR/WCAG22/" target="_blank" rel="noopener noreferrer">Web Content Accessibility Guidelines version 2.2 AA standard</a>,
+                    due to the non-compliances and exemptions listed below.
+                </p>
+                <h3 class="govuk-heading-m">Non-accessible content</h3>
+                <ul class="govuk-list govuk-list--bullet">
+                    <li>Third-party iXBRL filings retrieved from the Companies House Registry or FCA National Storage Mechanism, which are presented as filed.</li>
+                    <li>Zooming up to 400% inside the embedded Arelle iXBRL Viewer.</li>
+                </ul>
+            </section>
+
+            <section class="guide-section">
+                <h2 class="govuk-heading-l">Preparation of this accessibility statement</h2>
+                <p class="govuk-body">
+                    The original accessibility audit of the UK iXBRL Viewer was conducted in December 2024 using automated and manual testing (including keyboard navigation, full-page and font-size zoom, axe DevTools, HTML validation, Pa11y, high contrast mode, and VoiceOver). This HTML statement was updated alongside ongoing accessibility improvements to keyboard navigation, tooltips, headings, color contrast, and mobile responsiveness.
+                </p>
+            </section>
+        </div>
+    </main>
+</div>
+
+<footer th:replace="~{fragments :: footer-main}"></footer>
+<script th:replace="~{fragments :: script-govuk-frontend}"></script>
+</body>
+
+</html>

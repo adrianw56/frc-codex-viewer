@@ -14,14 +14,14 @@ import com.frc.codex.support.SupportManager;
 @Component
 public class SupportManagerImpl implements SupportManager {
 	private static final Logger LOG = LoggerFactory.getLogger(SupportManagerImpl.class);
-	private final String supportEmail;
+	private final FilingIndexProperties properties;
 
 	public SupportManagerImpl(FilingIndexProperties properties) {
-		this.supportEmail = properties.supportEmail();
+		this.properties = properties;
 	}
 
 	public String getSupportEmail() {
-		return supportEmail;
+		return properties.supportEmail();
 	}
 
 	public UUID sendSurveyRequest(SurveyRequest surveyRequest) {

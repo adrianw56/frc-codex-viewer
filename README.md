@@ -193,6 +193,21 @@ injection sanitization applied to exported cells. PostgreSQL exports stream via 
 server-side cursor (`setFetchSize(500)`), and OpenSearch free-text exports page via
 `search_after` without highlighting or total-hit tracking.
 
+### HTML User Guide, Accessibility & Branding Configuration
+- **HTML User Guide (`GET /user-guide`):** Replaces `User_Guide.pdf` (with `GET /User_Guide.pdf`
+  redirecting to `/user-guide`) with a mobile-friendly HTML guide featuring responsive
+  `<picture>` mobile/desktop screenshots, dark-mode support, and documentation of search,
+  free-text search, taxonomy filters, viewing, CSV export, and administration features.
+- **HTML Accessibility Statement (`GET /accessibility-statement`) & WCAG 2.2 AA polish:**
+  Replaces the PDF accessibility statement (with a redirect from the legacy PDF path),
+  converts the dark-mode toggle and all info tooltips to keyboard- and touch-accessible
+  `<button>` controls with `Escape` dismissal, fixes search heading hierarchy and dark-mode
+  contrast, adds `prefers-reduced-motion` support, and enables content-hash cache busting
+  (`/style-<hash>.css`) for `style.css`.
+- **Configurable site links & Beta banner:** `SUPPORT_EMAIL` sets the Contact Us and
+  Accessibility Statement email, `PRIVACY_NOTICE_URL` overrides or hides (`""`) the footer
+  Privacy Notice link, and `SHOW_BETA_BANNER` toggles the Beta phase banner (default `true`).
+
 ### Performance & Efficiency
 - **HTTP compression & browser caching:** Gzip compression is enabled for HTML, CSS, JS,
   JSON, SVG, and CSV responses, and static assets are served with 7-day public
@@ -330,6 +345,9 @@ Admin dashboard capabilities include:
 | `OPENSEARCH_INDEX_NAME` | `filings_full_text` | OpenSearch index name used for full-text filing documents. |
 | `OPENSEARCH_USERNAME` | `""` | Optional Basic Auth username for OpenSearch. |
 | `OPENSEARCH_PASSWORD` | `""` | Optional Basic Auth password for OpenSearch. |
+| `SUPPORT_EMAIL` | *(unset)* | Email address displayed on the Contact Us (`/help`) page. |
+| `PRIVACY_NOTICE_URL` | `https://www.frc.org.uk/Stakeholder_Engagement_Privacy_Notice` | URL for the footer Privacy Notice link (set to `""` to hide the link). |
+| `SHOW_BETA_BANNER` | `true` | Displays the Beta phase banner at the top of pages (`false` hides it). |
 
 ## Linting with Ruff
 

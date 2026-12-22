@@ -53,10 +53,13 @@ public class FilingIndexPropertiesImpl implements FilingIndexProperties {
 	private static final String OPENSEARCH_INDEX_NAME = "OPENSEARCH_INDEX_NAME";
 	private static final String OPENSEARCH_USERNAME = "OPENSEARCH_USERNAME";
 	private static final String OPENSEARCH_PASSWORD = "OPENSEARCH_PASSWORD";
+	private static final String PRIVACY_NOTICE_URL = "PRIVACY_NOTICE_URL";
+	private static final String DEFAULT_PRIVACY_NOTICE_URL = "https://www.frc.org.uk/Stakeholder_Engagement_Privacy_Notice";
 	private static final String S3_INDEXER_UPLOADS_BUCKET_NAME = "S3_INDEXER_UPLOADS_BUCKET_NAME";
 	private static final String S3_RESULTS_BUCKET_NAME = "S3_RESULTS_BUCKET_NAME";
 	private static final String SEARCH_MAXIMUM_PAGES = "SEARCH_MAXIMUM_PAGES";
 	private static final String SEARCH_PAGE_SIZE = "SEARCH_PAGE_SIZE";
+	private static final String SHOW_BETA_BANNER = "SHOW_BETA_BANNER";
 	private static final String SECRETS_FILEPATH = "/run/secrets/frc-codex-server.secrets";
 	private static final String SQS_JOBS_QUEUE_NAME = "SQS_JOBS_QUEUE_NAME";
 	private static final String SQS_RESULTS_QUEUE_NAME = "SQS_RESULTS_QUEUE_NAME";
@@ -101,10 +104,12 @@ public class FilingIndexPropertiesImpl implements FilingIndexProperties {
 	private final String openSearchIndexName;
 	private final String openSearchUsername;
 	private final String openSearchPassword;
+	private final String privacyNoticeUrl;
 	private final String s3IndexerUploadsBucketName;
 	private final String s3ResultsBucketName;
 	private final int searchMaximumPages;
 	private final int searchPageSize;
+	private final boolean showBetaBanner;
 	private final String sqsJobsQueueName;
 	private final String sqsResultsQueueName;
 	private final String streamDiscoveryDelayMetric;
@@ -168,8 +173,14 @@ public class FilingIndexPropertiesImpl implements FilingIndexProperties {
 		openSearchUsername = requireNonNull(getEnv(OPENSEARCH_USERNAME, "")).trim();
 		openSearchPassword = requireNonNull(getEnv(OPENSEARCH_PASSWORD, ""));
 
+		String rawPrivacyNoticeUrl = getEnv(PRIVACY_NOTICE_URL, DEFAULT_PRIVACY_NOTICE_URL);
+		privacyNoticeUrl = (rawPrivacyNoticeUrl == null || rawPrivacyNoticeUrl.trim().isEmpty())
+				? null
+				: rawPrivacyNoticeUrl.trim();
+
 		searchMaximumPages = Integer.parseInt(requireNonNull(getEnv(SEARCH_MAXIMUM_PAGES, "0")));
 		searchPageSize = Integer.parseInt(requireNonNull(getEnv(SEARCH_PAGE_SIZE, "25")));
+		showBetaBanner = Boolean.parseBoolean(requireNonNull(getEnv(SHOW_BETA_BANNER, "true")));
 
 		s3IndexerUploadsBucketName = requireNonNull(getEnv(S3_INDEXER_UPLOADS_BUCKET_NAME));
 		s3ResultsBucketName = requireNonNull(getEnv(S3_RESULTS_BUCKET_NAME));
@@ -181,7 +192,10 @@ public class FilingIndexPropertiesImpl implements FilingIndexProperties {
 		streamEventsMetric = requireNonNull(getEnv(STREAM_EVENTS_METRIC, null));
 		streamReceivedEventsAgeMetric = requireNonNull(getEnv(STREAM_RECEIVED_EVENTS_AGE_METRIC, null));
 
-		supportEmail = getEnv(SUPPORT_EMAIL, null);
+		String rawSupportEmail = getEnv(SUPPORT_EMAIL, null);
+		supportEmail = (rawSupportEmail == null || rawSupportEmail.trim().isEmpty())
+				? null
+				: rawSupportEmail.trim();
 
 		dbHealthCheckTimeout = Integer.parseInt(requireNonNull(getEnv(DB_HEALTH_CHECK_TIMEOUT, "2")));
 
@@ -434,6 +448,14 @@ public class FilingIndexPropertiesImpl implements FilingIndexProperties {
 
 	public String supportEmail() {
 		return supportEmail;
+	}
+
+	public String privacyNoticeUrl() {
+		return privacyNoticeUrl;
+	}
+
+	public boolean showBetaBanner() {
+		return showBetaBanner;
 	}
 
 	public int unprocessedCompaniesLimit() {

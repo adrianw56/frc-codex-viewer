@@ -70,6 +70,17 @@ services:
   #     - opensearch_data:/usr/share/opensearch/data
 
   # ---------------------------------------------------------------------------
+  # Optional: Override Contact Us email address, footer Privacy Notice URL,
+  # and whether the Beta phase banner is shown.
+  # Leave PRIVACY_NOTICE_URL blank ("") to hide the Privacy Notice footer link.
+  # ---------------------------------------------------------------------------
+  # frc-codex-server:
+  #   environment:
+  #     SUPPORT_EMAIL: "support@example.org"
+  #     PRIVACY_NOTICE_URL: "https://example.org/privacy"
+  #     SHOW_BETA_BANNER: "false"
+
+  # ---------------------------------------------------------------------------
   # Optional: Mount a local directory containing Companies House monthly and
   # historic archive ZIPs (Accounts_Monthly_Data-*.zip) into both the server
   # and lambda containers so filings can be directly ingested (metadata + full

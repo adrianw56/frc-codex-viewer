@@ -2,8 +2,14 @@ html, body {
     overscroll-behavior: none;
 }
 
-* {
-    font-family: Arial, Helvetica, sans-serif !important;
+body,
+.govuk-template,
+.govuk-template__body,
+button,
+input,
+select,
+textarea {
+    font-family: Arial, Helvetica, sans-serif;
 }
 
 .govuk-width-container {
@@ -47,6 +53,36 @@ html, body {
     margin-left: 1em;
     margin-right: 1em;
     white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 4px 2px;
+}
+
+.dark-mode-toggle {
+    background: transparent;
+    border: none;
+    padding: 4px;
+    margin-left: 0.75em;
+    min-width: 32px;
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    border-radius: 2px;
+}
+
+.dark-mode-toggle:focus-visible {
+    outline: 3px solid #ffdd00;
+    outline-offset: 0;
+}
+
+[data-select-action] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 2px 2px;
 }
 
 @keyframes spin {
@@ -286,8 +322,33 @@ header a:hover {
     border-radius: 2px;
 }
 
-.index-link:hover .index-tooltip {
+.index-link:hover .index-tooltip,
+.index-link:focus-within .index-tooltip {
     display: block;
+}
+
+.tooltip-trigger-btn {
+    background: transparent;
+    border: none;
+    padding: 2px;
+    margin: 0;
+    min-width: 24px;
+    min-height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+    cursor: pointer;
+    border-radius: 2px;
+}
+
+.tooltip-trigger-btn:focus-visible {
+    outline: 3px solid #ffdd00;
+    background-color: #0b0c0c;
+}
+
+.tooltip-trigger-btn:focus-visible img {
+    filter: invert(98%);
 }
 
 .shared-tooltip {
@@ -319,6 +380,23 @@ header a:hover {
 
 .index-link img {
     margin-bottom: -3px;
+}
+
+.tooltip-trigger-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: 0;
+    padding: 2px;
+    margin: 0;
+    cursor: pointer;
+    line-height: 1;
+}
+
+.tooltip-trigger-btn img {
+    display: block;
+    margin-bottom: 0;
 }
 
 .govuk-header__container {
@@ -457,6 +535,724 @@ html.dark-mode {
 }
 
 .dark-mode .full-text-snippet mark {
-    background: #b58900;
+    background: #ffdd00;
+    color: #0b0c0c;
+}
+
+.dark-mode .govuk-pagination__item--current .govuk-pagination__link,
+.dark-mode .govuk-pagination__item--current .govuk-pagination__link:link,
+.dark-mode .govuk-pagination__item--current .govuk-pagination__link:visited {
     color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .loading-window .loading-container img {
+        animation: none;
+    }
+}
+
+/* ==========================================================================
+   HTML User Guide (/user-guide)
+   ========================================================================== */
+
+.guide-back-row {
+    margin-bottom: 1rem;
+}
+
+.guide-hero {
+    padding-bottom: 1.5rem;
+    margin-bottom: 1.5rem;
+    border-bottom: 2px solid #b1b4b6;
+}
+
+.guide-eyebrow {
+    display: inline-block;
+    font-size: 0.85rem;
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #1d70b8;
+    margin-bottom: 0.35rem;
+}
+
+.guide-hero .govuk-heading-xl {
+    margin-bottom: 0.75rem;
+}
+
+.guide-lead {
+    max-width: 68ch;
+    margin-bottom: 1rem;
+}
+
+.guide-layout {
+    display: block;
+}
+
+@media (min-width: 52em) {
+    .guide-layout {
+        display: grid;
+        grid-template-columns: 240px minmax(0, 1fr);
+        gap: 2.5rem;
+        align-items: start;
+    }
+}
+
+.guide-toc {
+    background: #f3f2f1;
+    border-left: 4px solid #1d70b8;
+    padding: 0.85rem 1rem;
+    margin-bottom: 1.75rem;
+    border-radius: 2px;
+}
+
+@media (min-width: 52em) {
+    .guide-toc {
+        position: sticky;
+        top: 1.25rem;
+        max-height: calc(100vh - 2.5rem);
+        overflow-y: auto;
+        margin-bottom: 0;
+    }
+}
+
+.guide-toc__details summary {
+    cursor: pointer;
+    font-weight: bold;
+    font-size: 1rem;
+    color: #0b0c0c;
+    list-style-position: outside;
+    margin-left: 1rem;
+    padding: 0.15rem 0;
+}
+
+@media (min-width: 52em) {
+    .guide-toc__details summary {
+        list-style: none;
+        margin-left: 0;
+        cursor: default;
+        pointer-events: none;
+        text-transform: uppercase;
+        font-size: 0.82rem;
+        letter-spacing: 0.04em;
+        color: #505a5f;
+    }
+    .guide-toc__details summary::-webkit-details-marker {
+        display: none;
+    }
+}
+
+.guide-toc__list {
+    list-style: none;
+    margin: 0.65rem 0 0 0;
+    padding: 0;
+}
+
+.guide-toc__list li {
+    margin-bottom: 0.35rem;
+}
+
+.guide-toc__list a {
+    display: block;
+    padding: 0.3rem 0.4rem;
+    font-size: 0.94rem;
+    line-height: 1.35;
+    text-decoration: none;
+    border-radius: 2px;
+}
+
+.guide-toc__list a:hover {
+    text-decoration: underline;
+    background: rgba(29, 112, 184, 0.08);
+}
+
+.guide-content {
+    min-width: 0;
+}
+
+.guide-content p,
+.guide-content li {
+    max-width: 72ch;
+    overflow-wrap: break-word;
+}
+
+.guide-section {
+    padding-top: 2rem;
+    margin-top: 2rem;
+    border-top: 1px solid #b1b4b6;
+    scroll-margin-top: 1rem;
+}
+
+.guide-section:first-child {
+    padding-top: 0;
+    margin-top: 0;
+    border-top: none;
+}
+
+.guide-heading-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    margin-bottom: 1rem;
+}
+
+.guide-heading-row .govuk-heading-l,
+.guide-heading-row .govuk-heading-m {
+    margin-bottom: 0;
+}
+
+.guide-badge {
+    display: inline-block;
+    padding: 0.2rem 0.55rem;
+    font-size: 0.78rem;
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    border-radius: 3px;
+    background: #cce2d8;
+    color: #005a30;
+    white-space: nowrap;
+}
+
+.guide-badge--optional {
+    background: #d2e2f1;
+    color: #144e81;
+}
+
+.guide-card-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    margin: 1.25rem 0 1.5rem 0;
+}
+
+@media (min-width: 40.0625em) {
+    .guide-card-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.guide-card-grid--three {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    margin: 1.25rem 0 1.5rem 0;
+}
+
+@media (min-width: 48.0625em) {
+    .guide-card-grid--three {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.guide-card {
+    background: #ffffff;
+    border: 1px solid #b1b4b6;
+    border-top: 4px solid #1d70b8;
+    border-radius: 2px;
+    padding: 1rem 1.15rem;
+    min-width: 0;
+}
+
+.guide-card--green {
+    border-top-color: #00703c;
+}
+
+.guide-card h3,
+.guide-card h4 {
+    margin-top: 0;
+    margin-bottom: 0.45rem;
+}
+
+.guide-card p:last-child,
+.guide-card ul:last-child {
+    margin-bottom: 0;
+}
+
+.guide-figure {
+    margin: 1.5rem 0;
+    padding: 0.75rem;
+    background: #f3f2f1;
+    border: 1px solid #b1b4b6;
+    border-radius: 4px;
+}
+
+.guide-figure picture {
+    display: block;
+}
+
+.guide-figure img {
+    display: block;
+    width: auto;
+    max-width: min(100%, 660px);
+    height: auto;
+    margin: 0 auto;
+    border: 1px solid #d8dde0;
+    border-radius: 2px;
+    background: #ffffff;
+}
+
+@media (max-width: 40.0525em) {
+    .guide-figure {
+        padding: 0.5rem;
+        margin-left: 0;
+        margin-right: 0;
+    }
+    .guide-figure img {
+        max-width: min(100%, 240px);
+        max-height: 520px;
+        width: auto;
+        height: auto;
+    }
+}
+
+.guide-figure figcaption {
+    margin-top: 0.65rem;
+    font-size: 0.9rem;
+    line-height: 1.45;
+    color: #505a5f;
+}
+
+code.guide-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 0.9em;
+    background: #f3f2f1;
+    color: #0b0c0c;
+    border: 1px solid #d8dde0;
+    border-radius: 3px;
+    padding: 0.1rem 0.35rem;
+    overflow-wrap: anywhere;
+}
+
+.guide-callout {
+    margin: 1.25rem 0;
+    padding: 0.9rem 1.1rem;
+    border-left: 4px solid #1d70b8;
+    background: #f3f2f1;
+    border-radius: 2px;
+}
+
+.guide-callout--warning {
+    border-left-color: #f47738;
+}
+
+.guide-callout--legal {
+    border-left-color: #505a5f;
+}
+
+.guide-callout p:last-child {
+    margin-bottom: 0;
+}
+
+/* Responsive reference tables that stack cleanly into cards on mobile */
+.guide-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1.25rem 0 1.5rem 0;
+    font-size: 0.95rem;
+}
+
+.guide-table th,
+.guide-table td {
+    text-align: left;
+    vertical-align: top;
+    padding: 0.7rem 0.75rem;
+    border-bottom: 1px solid #b1b4b6;
+}
+
+.guide-table thead th {
+    font-weight: bold;
+    background: #f3f2f1;
+    border-bottom: 2px solid #505a5f;
+}
+
+@media (max-width: 40.0525em) {
+    .guide-table,
+    .guide-table tbody,
+    .guide-table tr,
+    .guide-table td {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+    }
+
+    .guide-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        border: 0;
+    }
+
+    .guide-table tr {
+        border: 1px solid #b1b4b6;
+        border-radius: 3px;
+        padding: 0.65rem 0.85rem;
+        margin-bottom: 0.85rem;
+        background: #ffffff;
+    }
+
+    .guide-table td {
+        padding: 0.35rem 0;
+        border-bottom: 1px solid #ebebeb;
+    }
+
+    .guide-table td:last-child {
+        border-bottom: none;
+    }
+
+    .guide-table td::before {
+        content: attr(data-label);
+        display: block;
+        font-size: 0.76rem;
+        font-weight: bold;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: #505a5f;
+        margin-bottom: 0.15rem;
+    }
+}
+
+/* Visual 3-step On-Demand Viewer workflow */
+.guide-flow {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.85rem;
+    margin: 1.25rem 0 1.5rem 0;
+}
+
+@media (min-width: 48.0625em) {
+    .guide-flow {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1rem;
+    }
+}
+
+.guide-flow__step {
+    background: #ffffff;
+    border: 1px solid #b1b4b6;
+    border-radius: 3px;
+    padding: 1rem;
+    position: relative;
+}
+
+.guide-flow__num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    background: #00703c;
+    color: #ffffff;
+    font-weight: bold;
+    font-size: 0.9rem;
+    margin-bottom: 0.5rem;
+}
+
+/* Visual Arelle iXBRL Viewer Fact Inspector illustration */
+.guide-viewer-mock {
+    margin: 1.5rem 0;
+    border: 1px solid #505a5f;
+    border-radius: 4px;
+    overflow: hidden;
+    background: #ffffff;
+}
+
+.guide-viewer-mock__bar {
+    background: #0b0c0c;
+    color: #ffffff;
+    padding: 0.55rem 0.9rem;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+}
+
+.guide-viewer-mock__pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.guide-viewer-mock__pill {
+    background: #2b2e30;
+    border: 1px solid #6f777b;
+    padding: 0.15rem 0.5rem;
+    border-radius: 2px;
+    font-size: 0.78rem;
+}
+
+.guide-viewer-mock__body {
+    display: grid;
+    grid-template-columns: 1fr;
+}
+
+@media (min-width: 44em) {
+    .guide-viewer-mock__body {
+        grid-template-columns: 1.35fr 1fr;
+    }
+}
+
+.guide-viewer-mock__doc {
+    padding: 1rem;
+    border-bottom: 1px solid #b1b4b6;
+}
+
+@media (min-width: 44em) {
+    .guide-viewer-mock__doc {
+        border-bottom: none;
+        border-right: 1px solid #b1b4b6;
+    }
+}
+
+.guide-viewer-mock__line {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+    padding: 0.4rem 0;
+    border-bottom: 1px dashed #d8dde0;
+    font-size: 0.92rem;
+}
+
+.guide-viewer-mock__fact {
+    background: #fff2bf;
+    border-top: 2px solid #f47738;
+    border-bottom: 2px solid #f47738;
+    padding: 0.05rem 0.35rem;
+    font-weight: bold;
+    color: #0b0c0c;
+    white-space: nowrap;
+}
+
+.guide-viewer-mock__fact--selected {
+    outline: 2px solid #1d70b8;
+    background: #ffdd00;
+}
+
+.guide-viewer-mock__inspector {
+    padding: 1rem;
+    background: #f8f8f8;
+    font-size: 0.88rem;
+}
+
+.guide-viewer-mock__inspector dl {
+    margin: 0;
+}
+
+.guide-viewer-mock__inspector dt {
+    font-weight: bold;
+    font-size: 0.76rem;
+    text-transform: uppercase;
+    color: #505a5f;
+    margin-top: 0.55rem;
+}
+
+.guide-viewer-mock__inspector dd {
+    margin: 0.1rem 0 0 0;
+    overflow-wrap: anywhere;
+}
+
+.guide-columns-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    list-style: none;
+    padding: 0;
+    margin: 0.75rem 0 1.25rem 0;
+}
+
+.guide-columns-list li {
+    background: #f3f2f1;
+    border: 1px solid #b1b4b6;
+    border-radius: 3px;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.88rem;
+    font-weight: bold;
+}
+
+/* Dark mode overrides for User Guide */
+.dark-mode .govuk-heading-xl,
+.dark-mode .govuk-body-l,
+.dark-mode .govuk-list,
+.dark-mode .guide-content,
+.dark-mode .guide-hero,
+.dark-mode .guide-viewer-mock__doc,
+.dark-mode .guide-viewer-mock__inspector {
+    color: #efefef;
+}
+
+.dark-mode .govuk-link:link {
+    color: #76ade8;
+}
+
+.dark-mode .govuk-link:visited {
+    color: #c3b5ff;
+}
+
+.dark-mode .govuk-link:hover {
+    color: #a6cdf5;
+}
+
+.dark-mode .govuk-back-link,
+.dark-mode .govuk-back-link:link,
+.dark-mode .govuk-back-link:visited {
+    color: #76ade8;
+}
+
+.dark-mode .govuk-back-link:hover {
+    color: #a6cdf5;
+}
+
+.dark-mode .govuk-back-link::before {
+    border-color: #76ade8;
+}
+
+.dark-mode .guide-hero,
+.dark-mode .guide-section {
+    border-color: #4a4f52;
+}
+
+.dark-mode .guide-eyebrow {
+    color: #76ade8;
+}
+
+.dark-mode .guide-toc,
+.dark-mode .guide-callout {
+    background: #2b2e30;
+    border-left-color: #76ade8;
+}
+
+.dark-mode .guide-callout--warning {
+    border-left-color: #f47738;
+}
+
+.dark-mode .guide-callout--legal {
+    border-left-color: #8c969c;
+}
+
+.dark-mode .guide-toc__details summary {
+    color: #efefef;
+}
+
+@media (min-width: 52em) {
+    .dark-mode .guide-toc__details summary {
+        color: #b8c0c4;
+    }
+}
+
+.dark-mode .guide-toc__list a:hover {
+    background: rgba(118, 173, 232, 0.15);
+}
+
+.dark-mode .guide-badge {
+    background: #0d472b;
+    color: #b8f0d2;
+}
+
+.dark-mode .guide-badge--optional {
+    background: #173b5e;
+    color: #c7e1ff;
+}
+
+.dark-mode .guide-card,
+.dark-mode .guide-flow__step {
+    background: #26292b;
+    border-color: #4a4f52;
+    border-top-color: #76ade8;
+}
+
+.dark-mode .guide-card--green {
+    border-top-color: #28a164;
+}
+
+.dark-mode .guide-figure {
+    background: #26292b;
+    border-color: #4a4f52;
+}
+
+.dark-mode .guide-figure img {
+    border-color: #4a4f52;
+}
+
+.dark-mode .guide-figure figcaption {
+    color: #c5c9cc;
+}
+
+.dark-mode code.guide-code {
+    background: #2b2e30;
+    color: #f3f2f1;
+    border-color: #4a4f52;
+}
+
+.dark-mode .guide-table th,
+.dark-mode .guide-table td {
+    border-color: #4a4f52;
+    color: #efefef;
+}
+
+.dark-mode .guide-table thead th {
+    background: #2b2e30;
+    border-bottom-color: #8c969c;
+}
+
+@media (max-width: 40.0525em) {
+    .dark-mode .guide-table tr {
+        background: #26292b;
+        border-color: #4a4f52;
+    }
+    .dark-mode .guide-table td {
+        border-bottom-color: #3a3e41;
+    }
+    .dark-mode .guide-table td::before {
+        color: #b8c0c4;
+    }
+}
+
+.dark-mode .guide-viewer-mock {
+    background: #26292b;
+    border-color: #5e6569;
+}
+
+.dark-mode .guide-viewer-mock__doc {
+    border-color: #4a4f52;
+}
+
+.dark-mode .guide-viewer-mock__line {
+    border-bottom-color: #4a4f52;
+}
+
+.dark-mode .guide-viewer-mock__inspector {
+    background: #2b2e30;
+}
+
+.dark-mode .guide-viewer-mock__inspector dt {
+    color: #b8c0c4;
+}
+
+.dark-mode .guide-columns-list li {
+    background: #2b2e30;
+    border-color: #4a4f52;
+    color: #efefef;
+}
+
+@media print {
+    .guide-toc,
+    .guide-back-row {
+        display: none;
+    }
+    .guide-layout {
+        display: block;
+    }
+    .guide-figure,
+    .guide-card,
+    .guide-viewer-mock {
+        break-inside: avoid;
+    }
 }

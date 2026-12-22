@@ -554,6 +554,28 @@ public class HomeController {
 		return sanitized;
 	}
 
+	@GetMapping("/user-guide")
+	public ModelAndView userGuidePage() {
+		return new ModelAndView("user-guide");
+	}
+
+	@GetMapping("/User_Guide.pdf")
+	public ModelAndView legacyUserGuidePdfRedirect() {
+		return new ModelAndView("redirect:/user-guide");
+	}
+
+	@GetMapping("/accessibility-statement")
+	public ModelAndView accessibilityStatementPage() {
+		ModelAndView model = new ModelAndView("accessibility-statement");
+		model.addObject("supportEmail", supportManager.getSupportEmail());
+		return model;
+	}
+
+	@GetMapping("/UK_iXBRL_Viewer_Accessibility_Statement_January_2025.pdf")
+	public ModelAndView legacyAccessibilityStatementPdfRedirect() {
+		return new ModelAndView("redirect:/accessibility-statement");
+	}
+
 	@GetMapping("/help")
 	public ModelAndView helpPage(HttpServletRequest request) {
 		ModelAndView model = new ModelAndView("help");

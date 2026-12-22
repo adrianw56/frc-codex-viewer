@@ -9,6 +9,10 @@ import com.zaxxer.hikari.HikariConfig;
 @Component
 @Profile("test")
 public class TestFilingIndexPropertiesImpl implements FilingIndexProperties {
+	public static final String DEFAULT_PRIVACY_NOTICE_URL = "https://www.frc.org.uk/Stakeholder_Engagement_Privacy_Notice";
+	private String privacyNoticeUrl = DEFAULT_PRIVACY_NOTICE_URL;
+	private String supportEmail = null;
+	private boolean showBetaBanner = true;
 
 	public String adminCookieName() {
 		return "frc_codex_admin_key";
@@ -174,6 +178,14 @@ public class TestFilingIndexPropertiesImpl implements FilingIndexProperties {
 		return 25;
 	}
 
+	public boolean showBetaBanner() {
+		return showBetaBanner;
+	}
+
+	public void setShowBetaBanner(boolean showBetaBanner) {
+		this.showBetaBanner = showBetaBanner;
+	}
+
 	public String sqsJobsQueueName() {
 		return "frc_codex_jobs";
 	}
@@ -199,7 +211,19 @@ public class TestFilingIndexPropertiesImpl implements FilingIndexProperties {
 	}
 
 	public String supportEmail() {
-		return null;
+		return supportEmail;
+	}
+
+	public void setSupportEmail(String supportEmail) {
+		this.supportEmail = supportEmail;
+	}
+
+	public String privacyNoticeUrl() {
+		return privacyNoticeUrl;
+	}
+
+	public void setPrivacyNoticeUrl(String privacyNoticeUrl) {
+		this.privacyNoticeUrl = privacyNoticeUrl;
 	}
 
 	public int unprocessedCompaniesLimit() {

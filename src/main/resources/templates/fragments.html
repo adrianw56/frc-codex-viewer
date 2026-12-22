@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="/assets/images/govuk-icon-180.png">
   <link rel="manifest" href="/assets/manifest.json">
   <link rel="stylesheet" href="/govuk-frontend.min.css">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" th:href="@{/style.css}">
   <script type="module" th:inline="javascript">
     const htmlElement = document.getElementsByTagName('html')[0];
     const storageKey = "ixbrl-viewer-theme";
@@ -36,13 +36,16 @@
 
     const darkModeButton = document.getElementById(darkModeClass);
     if (darkModeButton) {
+      darkModeButton.setAttribute('aria-pressed', String(enableDarkMode));
       darkModeButton.addEventListener('click', () => {
         if (htmlElement.classList.contains(darkModeClass)) {
           htmlElement.classList.remove(darkModeClass);
           localStorage.setItem(storageKey, lightTheme);
+          darkModeButton.setAttribute('aria-pressed', 'false');
         } else {
           htmlElement.classList.add(darkModeClass);
           localStorage.setItem(storageKey, darkTheme);
+          darkModeButton.setAttribute('aria-pressed', 'true');
         }
       });
     }
@@ -174,7 +177,7 @@
         <a href="/" data-i18n="fragments:title">UK iXBRL Viewer</a>
       </div>
       <div class="header-toolbar">
-        <a href="/User_Guide.pdf" data-i18n="fragments:userGuide" target="_blank" rel="noopener noreferrer">
+        <a href="/user-guide" data-i18n="fragments:userGuide">
           User Guide
         </a>
         <div>
@@ -184,23 +187,25 @@
           <select class="govuk-select" id="language" name="language">
           </select>
         </div>
-        <a id="dark-mode">
-          <img class="icon icon-invert" src="/icons/dark-mode.svg" alt="Info icon" height="16" width="16">
-        </a>
+        <button type="button" id="dark-mode" class="dark-mode-toggle" aria-label="Toggle dark mode" aria-pressed="false">
+          <img class="icon icon-invert" src="/icons/dark-mode.svg" alt="" aria-hidden="true" height="16" width="16">
+        </button>
       </div>
     </div>
   </header>
 
-  <div th:fragment="banner-beta" class="govuk-phase-banner">
-    <p class="govuk-phase-banner__content">
-      <strong class="govuk-tag govuk-phase-banner__content__tag" data-i18n="fragments:beta.header">
-        Beta
-      </strong>
-      <span class="govuk-phase-banner__text">
-        <span data-i18n="fragments:beta.intro">This is a new service funded by the UK's Regulators' Pioneer Fund (Department for Science, Innovation and Technology) – your</span> <a class="govuk-link" href="/help" data-i18n="fragments:beta.link">feedback</a> <span data-i18n="fragments:beta.outro">will help us to improve it.</span>
-      </span>
-    </p>
-  </div>
+  <th:block th:fragment="banner-beta">
+    <div th:if="${showBetaBanner}" class="govuk-phase-banner">
+      <p class="govuk-phase-banner__content">
+        <strong class="govuk-tag govuk-phase-banner__content__tag" data-i18n="fragments:beta.header">
+          Beta
+        </strong>
+        <span class="govuk-phase-banner__text">
+          <span data-i18n="fragments:beta.intro">This is a new service funded by the UK's Regulators' Pioneer Fund (Department for Science, Innovation and Technology) – your</span> <a class="govuk-link" href="/help" data-i18n="fragments:beta.link">feedback</a> <span data-i18n="fragments:beta.outro">will help us to improve it.</span>
+        </span>
+      </p>
+    </div>
+  </th:block>
 
   <footer th:fragment="footer-main" class="govuk-footer">
     <div class="govuk-width-container">
@@ -209,7 +214,7 @@
           <h2 class="govuk-visually-hidden" data-i18n="fragments:support">Support</h2>
           <ul class="govuk-footer__inline-list">
             <li class="govuk-footer__inline-list-item">
-              <a class="govuk-footer__link" href="/User_Guide.pdf" data-i18n="fragments:userGuide" target="_blank" rel="noopener noreferrer">
+              <a class="govuk-footer__link" href="/user-guide" data-i18n="fragments:userGuide">
                 User Guide
               </a>
             </li>
@@ -224,12 +229,12 @@
               </a>
             </li>
             <li class="govuk-footer__inline-list-item">
-              <a class="govuk-footer__link" href="/UK_iXBRL_Viewer_Accessibility_Statement_January_2025.pdf" data-i18n="fragments:accessibilityStatement">
+              <a class="govuk-footer__link" href="/accessibility-statement" data-i18n="fragments:accessibilityStatement">
                 Accessibility Statement
               </a>
             </li>
-            <li class="govuk-footer__inline-list-item">
-              <a class="govuk-footer__link" href="https://www.frc.org.uk/Stakeholder_Engagement_Privacy_Notice" data-i18n="fragments:privacyNotice">
+            <li th:if="${privacyNoticeUrl != null}" class="govuk-footer__inline-list-item">
+              <a class="govuk-footer__link" th:href="${privacyNoticeUrl}" data-i18n="fragments:privacyNotice">
                 Privacy Notice
               </a>
             </li>
