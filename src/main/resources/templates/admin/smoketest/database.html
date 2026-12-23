@@ -8,7 +8,7 @@
     <h3 data-i18n="admin:database.unprocessed">Unprocessed Filings</h3>
     <table>
         <tr>
-            <th><span data-i18n="admin:database.filings">Filings</span> (<span th:text="(${unprocessedFilings.size()})"></span>)</th>
+            <th><span data-i18n="admin:database.filings">Filings</span> (<span th:if="${unprocessedCount > unprocessedFilings.size()}" th:text="|showing ${unprocessedFilings.size()} of ${#numbers.formatInteger(unprocessedCount, 1, 'COMMA')}|"></span><span th:unless="${unprocessedCount > unprocessedFilings.size()}" th:text="${#numbers.formatInteger(unprocessedCount, 1, 'COMMA')}"></span>)</th>
             <th data-i18n="admin:database.discovered">Discovered</th>
             <th data-i18n="admin:database.status">Status</th>
             <th data-i18n="admin:database.registry">Registry</th>
@@ -29,7 +29,7 @@
     <h3 data-i18n="admin:database.failed">Failed Filings</h3>
     <table>
         <tr>
-            <th><span data-i18n="admin:database.filings">Filings</span> (<span th:text="(${failedFilings.size()})"></span>)</th>
+            <th><span data-i18n="admin:database.filings">Filings</span> (<span th:if="${failedCount > failedFilings.size()}" th:text="|showing ${failedFilings.size()} of ${#numbers.formatInteger(failedCount, 1, 'COMMA')}|"></span><span th:unless="${failedCount > failedFilings.size()}" th:text="${#numbers.formatInteger(failedCount, 1, 'COMMA')}"></span>)</th>
             <th data-i18n="admin:database.discovered">Discovered</th>
             <th data-i18n="admin:database.registry">Registry</th>
             <th data-i18n="admin:database.companyName">Company Name</th>
@@ -48,7 +48,7 @@
     <h3 data-i18n="admin:database.completed">Completed Filings</h3>
     <table>
         <tr>
-            <th><span data-i18n="admin:database.filings">Filings</span> (<span th:text="(${completedFilings.size()})"></span>)</th>
+            <th><span data-i18n="admin:database.filings">Filings</span> (<span th:if="${completedCount > completedFilings.size()}" th:text="|showing ${completedFilings.size()} of ${#numbers.formatInteger(completedCount, 1, 'COMMA')}|"></span><span th:unless="${completedCount > completedFilings.size()}" th:text="${#numbers.formatInteger(completedCount, 1, 'COMMA')}"></span>)</th>
             <th data-i18n="admin:database.discovered">Discovered</th>
             <th data-i18n="admin:database.registry">Registry</th>
             <th data-i18n="admin:database.companyName">Company Name</th>
