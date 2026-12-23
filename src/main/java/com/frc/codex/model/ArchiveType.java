@@ -2,6 +2,7 @@ package com.frc.codex.model;
 
 public enum ArchiveType {
 	ARCHIVE ("archive", false),
+	COMPANY_DATA ("company_data", false),
 	DAILY ("daily", true),
 	MONTHLY ("monthly", false);
 

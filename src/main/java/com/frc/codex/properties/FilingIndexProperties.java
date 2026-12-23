@@ -19,6 +19,9 @@ public interface FilingIndexProperties {
 	long companiesHouseStreamIndexerBatchSize();
 	String dbSeedScriptPath();
 	boolean enableIndexingArchiveArchives();
+	default boolean enableIndexingCompanyData() {
+		return false;
+	}
 	boolean enableIndexingDailyArchives();
 	boolean enableIndexingMonthlyArchives();
 	String fcaDataApiBaseUrl();

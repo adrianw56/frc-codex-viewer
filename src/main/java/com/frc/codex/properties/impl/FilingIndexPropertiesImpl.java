@@ -39,6 +39,7 @@ public class FilingIndexPropertiesImpl implements FilingIndexProperties {
 	private static final String DB_SEED_SCRIPT_PATH = "DB_SEED_SCRIPT_PATH";
 	private static final String DB_HEALTH_CHECK_TIMEOUT = "DB_HEALTH_CHECK_TIMEOUT";
 	private static final String ENABLE_INDEXING_ARCHIVE_ARCHIVES = "ENABLE_INDEXING_ARCHIVE_ARCHIVES";
+	private static final String ENABLE_INDEXING_COMPANY_DATA = "ENABLE_INDEXING_COMPANY_DATA";
 	private static final String ENABLE_INDEXING_DAILY_ARCHIVES = "ENABLE_INDEXING_DAILY_ARCHIVES";
 	private static final String ENABLE_INDEXING_MONTHLY_ARCHIVES = "ENABLE_INDEXING_MONTHLY_ARCHIVES";
 	private static final String ENABLE_PREPROCESSING = "ENABLE_PREPROCESSING";
@@ -87,6 +88,7 @@ public class FilingIndexPropertiesImpl implements FilingIndexProperties {
 	private final long dbMaxLifetime;
 	private final String dbSeedScriptPath;
 	private final boolean enableIndexingArchiveArchives;
+	private final boolean enableIndexingCompanyData;
 	private final boolean enableIndexingDailyArchives;
 	private final boolean enableIndexingMonthlyArchives;
 	private final boolean enablePreprocessing;
@@ -149,6 +151,7 @@ public class FilingIndexPropertiesImpl implements FilingIndexProperties {
 		dbSeedScriptPath = getEnv(DB_SEED_SCRIPT_PATH);
 
 		enableIndexingArchiveArchives = Boolean.parseBoolean(requireNonNull(getEnv(ENABLE_INDEXING_ARCHIVE_ARCHIVES, "false")));
+		enableIndexingCompanyData = Boolean.parseBoolean(requireNonNull(getEnv(ENABLE_INDEXING_COMPANY_DATA, "false")));
 		enableIndexingDailyArchives = Boolean.parseBoolean(requireNonNull(getEnv(ENABLE_INDEXING_DAILY_ARCHIVES, "false")));
 		enableIndexingMonthlyArchives = Boolean.parseBoolean(requireNonNull(getEnv(ENABLE_INDEXING_MONTHLY_ARCHIVES, "false")));
 
@@ -317,6 +320,10 @@ public class FilingIndexPropertiesImpl implements FilingIndexProperties {
 
 	public boolean enableIndexingArchiveArchives() {
 		return enableIndexingArchiveArchives;
+	}
+
+	public boolean enableIndexingCompanyData() {
+		return enableIndexingCompanyData;
 	}
 
 	public boolean enableIndexingDailyArchives() {

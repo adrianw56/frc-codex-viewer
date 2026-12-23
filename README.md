@@ -337,6 +337,7 @@ Admin dashboard capabilities include:
 | `ENABLE_INDEXING_DAILY_ARCHIVES` | `false` | Enables Companies House daily archive discovery. |
 | `ENABLE_INDEXING_MONTHLY_ARCHIVES` | `false` | Enables Companies House monthly archive discovery. |
 | `ENABLE_INDEXING_ARCHIVE_ARCHIVES` | `false` | Enables Companies House historic archive discovery. |
+| `ENABLE_INDEXING_COMPANY_DATA` | `false` | Enables Companies House Free Company Data Product (`BasicCompanyData-*.zip`) snapshot ingestion, live-company discovery, and Admin XBRL coverage stats. |
 | `FILING_LIMIT_COMPANIES_HOUSE` | `5` | Maximum number of Companies House filings to index (`-1` for unlimited). Applies to stream, company, and direct local archive ingestion. |
 | `COMPANIES_HOUSE_RAPID_RATE_LIMIT` | `20` | Requests allowed per `COMPANIES_HOUSE_RAPID_RATE_WINDOW` (applied independently to the Information API and Document API). |
 | `COMPANIES_HOUSE_RAPID_RATE_WINDOW` | `10000` | Rate-limit window in milliseconds (`20` per `10000` ms = 2 req/s per API = 600 req / 5 min). |

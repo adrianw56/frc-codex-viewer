@@ -78,6 +78,10 @@ public class TestFilingIndexPropertiesImpl implements FilingIndexProperties {
 		return false;
 	}
 
+	public boolean enableIndexingCompanyData() {
+		return false;
+	}
+
 	public boolean enableIndexingDailyArchives() {
 		return false;
 	}

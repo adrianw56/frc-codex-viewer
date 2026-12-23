@@ -18,6 +18,8 @@ import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.IndexedFieldStats;
+import com.frc.codex.model.LiveCompany;
+import com.frc.codex.model.LiveEntityXbrlStats;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.PreIndexedFiling;
@@ -69,7 +71,28 @@ public interface DatabaseManager {
 	Filing getFiling(String companyNumber, LocalDate documentDate);
 	UUID getFilingId(String registryCode, String externalFilingId);
 	List<Filing> getFilingsByStatus(FilingStatus status);
+	default List<Filing> getFilingsByStatus(FilingStatus status, int limit) {
+		if (limit <= 0) {
+			return List.of();
+		}
+		List<Filing> filings = getFilingsByStatus(status);
+		return filings.size() <= limit ? filings : filings.subList(0, limit);
+	}
 	List<Filing> getFilingsByStatus(FilingStatus status, RegistryCode registryCode);
+	default List<Filing> getFilingsByStatus(FilingStatus status, RegistryCode registryCode, int limit) {
+		if (limit <= 0) {
+			return List.of();
+		}
+		List<Filing> filings = getFilingsByStatus(status, registryCode);
+		return filings.size() <= limit ? filings : filings.subList(0, limit);
+	}
+	default Map<FilingStatus, Long> getFilingCountsByStatus() {
+		Map<FilingStatus, Long> counts = new java.util.EnumMap<>(FilingStatus.class);
+		for (FilingStatus status : FilingStatus.values()) {
+			counts.put(status, (long) getFilingsByStatus(status).size());
+		}
+		return counts;
+	}
 	List<Filing> getFilingsByIds(List<UUID> filingIds);
 	List<Filing> getFilingsNeedingMetadata(RegistryCode registryCode, int limit);
 	List<Filing> getFilingsNeedingFullText(RegistryCode registryCode, int limit);
@@ -150,5 +173,15 @@ public interface DatabaseManager {
 	void createCompany(Company company);
 	void updateCompany(Company company);
 	List<Company> getIncompleteCompanies(int limit);
+	default long getIncompleteCompaniesCount() {
+		return 0L;
+	}
+	default void upsertLiveCompanies(List<LiveCompany> companies) { }
+	default int queueLiveCompaniesForIndexing(int maxToQueue, ImportCutoffSettings cutoffSettings) {
+		return 0;
+	}
+	default LiveEntityXbrlStats getLiveEntityXbrlStats() {
+		return LiveEntityXbrlStats.empty();
+	}
 	boolean isHealthy();
 }

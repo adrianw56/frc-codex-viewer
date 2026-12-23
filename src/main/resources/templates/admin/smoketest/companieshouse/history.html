@@ -30,6 +30,14 @@
             </li>
         </th:block>
     </ul>
+    <h3 data-i18n="admin:coho.history.companyData">Company Data Product</h3>
+    <ul>
+        <th:block th:each="link : ${companyDataLinks}">
+            <li>
+                <a th:href="${link}" th:text="${link}"></a>
+            </li>
+        </th:block>
+    </ul>
 </div>
 </body>
 </html>

@@ -16,6 +16,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.LinkedHashMap;
@@ -44,6 +45,8 @@ import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.GenerationVersioning;
 import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.IndexedFieldStats;
+import com.frc.codex.model.LiveCompany;
+import com.frc.codex.model.LiveEntityXbrlStats;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.PreIndexedFiling;
@@ -642,18 +645,50 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 	}
 
 	public List<Filing> getFilingsByStatus(FilingStatus status) {
+		return getFilingsByStatusInternal(status, null, null);
+	}
+
+	@Override
+	public List<Filing> getFilingsByStatus(FilingStatus status, int limit) {
+		if (limit <= 0) {
+			return List.of();
+		}
+		return getFilingsByStatusInternal(status, null, limit);
+	}
+
+	public List<Filing> getFilingsByStatus(FilingStatus status, RegistryCode registryCode) {
+		return getFilingsByStatusInternal(status, registryCode, null);
+	}
+
+	@Override
+	public List<Filing> getFilingsByStatus(FilingStatus status, RegistryCode registryCode, int limit) {
+		if (limit <= 0) {
+			return List.of();
+		}
+		return getFilingsByStatusInternal(status, registryCode, limit);
+	}
+
+	private List<Filing> getFilingsByStatusInternal(FilingStatus status, RegistryCode registryCode, Integer limit) {
 		try (Connection connection = getInitializedConnection(true)) {
 			List<String> conditions = new ArrayList<>();
 			List<Object> parameters = new ArrayList<>();
 			conditions.add("status = ?");
 			parameters.add(status.toString());
-			if (!isFcaFilingsEnabled(connection)) {
+			if (registryCode != null) {
+				conditions.add("registry_code = ?");
+				parameters.add(registryCode.getCode());
+			} else if (!isFcaFilingsEnabled(connection)) {
 				conditions.add("registry_code != ?");
 				parameters.add(RegistryCode.FCA.getCode());
 			}
 			appendCutoffConditions(getImportCutoffSettings(connection), conditions, parameters);
-			String sql = "SELECT * FROM filings WHERE " + String.join(" AND ", conditions);
-			PreparedStatement statement = connection.prepareStatement(sql);
+			StringBuilder sql = new StringBuilder("SELECT * FROM filings WHERE ")
+					.append(String.join(" AND ", conditions));
+			if (limit != null) {
+				sql.append(" LIMIT ?");
+				parameters.add(limit);
+			}
+			PreparedStatement statement = connection.prepareStatement(sql.toString());
 			bindParameters(statement, parameters);
 			ResultSet resultSet = statement.executeQuery();
 			return getFilings(resultSet);
@@ -662,20 +697,39 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		}
 	}
 
-	public List<Filing> getFilingsByStatus(FilingStatus status, RegistryCode registryCode) {
+	@Override
+	public Map<FilingStatus, Long> getFilingCountsByStatus() {
+		Map<FilingStatus, Long> counts = new EnumMap<>(FilingStatus.class);
+		for (FilingStatus status : FilingStatus.values()) {
+			counts.put(status, 0L);
+		}
 		try (Connection connection = getInitializedConnection(true)) {
 			List<String> conditions = new ArrayList<>();
 			List<Object> parameters = new ArrayList<>();
-			conditions.add("status = ?");
-			parameters.add(status.toString());
-			conditions.add("registry_code = ?");
-			parameters.add(registryCode.getCode());
+			if (!isFcaFilingsEnabled(connection)) {
+				conditions.add("registry_code != ?");
+				parameters.add(RegistryCode.FCA.getCode());
+			}
 			appendCutoffConditions(getImportCutoffSettings(connection), conditions, parameters);
-			String sql = "SELECT * FROM filings WHERE " + String.join(" AND ", conditions);
-			PreparedStatement statement = connection.prepareStatement(sql);
+			StringBuilder sql = new StringBuilder("SELECT status, COUNT(*) AS filing_count FROM filings");
+			if (!conditions.isEmpty()) {
+				sql.append(" WHERE ").append(String.join(" AND ", conditions));
+			}
+			sql.append(" GROUP BY status");
+			PreparedStatement statement = connection.prepareStatement(sql.toString());
 			bindParameters(statement, parameters);
 			ResultSet resultSet = statement.executeQuery();
-			return getFilings(resultSet);
+			while (resultSet.next()) {
+				String rawStatus = resultSet.getString("status");
+				long count = resultSet.getLong("filing_count");
+				for (FilingStatus status : FilingStatus.values()) {
+					if (status.toString().equalsIgnoreCase(rawStatus)) {
+						counts.put(status, count);
+						break;
+					}
+				}
+			}
+			return counts;
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
 		}
@@ -718,7 +772,8 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 		}
 	}
 
-	private long getIncompleteCompaniesCount() {
+	@Override
+	public long getIncompleteCompaniesCount() {
 		try (Connection connection = getInitializedConnection(true)) {
 			String sql = "SELECT COUNT(*) FROM companies WHERE completed_date IS NULL";
 			PreparedStatement statement = connection.prepareStatement(sql);
@@ -880,6 +935,161 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 				throw new SQLException("Creating filing failed, no rows affected.");
 			}
 			connection.commit();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	@Override
+	public void upsertLiveCompanies(List<LiveCompany> companies) {
+		if (companies == null || companies.isEmpty()) {
+			return;
+		}
+		String sql = "INSERT INTO ch_live_companies (" +
+				"company_number, company_name, company_status, company_category, " +
+				"accounts_category, accounts_last_made_up_date, incorporation_date, snapshot_date" +
+				") VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
+				"ON CONFLICT (company_number) DO UPDATE SET " +
+				"company_name = EXCLUDED.company_name, " +
+				"company_status = EXCLUDED.company_status, " +
+				"company_category = EXCLUDED.company_category, " +
+				"accounts_category = EXCLUDED.accounts_category, " +
+				"accounts_last_made_up_date = EXCLUDED.accounts_last_made_up_date, " +
+				"incorporation_date = EXCLUDED.incorporation_date, " +
+				"snapshot_date = EXCLUDED.snapshot_date";
+		try (Connection connection = getInitializedConnection(false);
+				PreparedStatement statement = connection.prepareStatement(sql)) {
+			for (LiveCompany company : companies) {
+				int i = 0;
+				statement.setString(++i, company.companyNumber());
+				statement.setString(++i, company.companyName());
+				statement.setString(++i, company.companyStatus());
+				statement.setString(++i, company.companyCategory());
+				statement.setString(++i, company.accountsCategory());
+				if (company.accountsLastMadeUpDate() != null) {
+					statement.setDate(++i, java.sql.Date.valueOf(company.accountsLastMadeUpDate()));
+				} else {
+					statement.setNull(++i, java.sql.Types.DATE);
+				}
+				if (company.incorporationDate() != null) {
+					statement.setDate(++i, java.sql.Date.valueOf(company.incorporationDate()));
+				} else {
+					statement.setNull(++i, java.sql.Types.DATE);
+				}
+				statement.setDate(++i, java.sql.Date.valueOf(company.snapshotDate()));
+				statement.addBatch();
+			}
+			statement.executeBatch();
+			connection.commit();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	@Override
+	public int queueLiveCompaniesForIndexing(int maxToQueue, ImportCutoffSettings cutoffSettings) {
+		if (maxToQueue <= 0) {
+			return 0;
+		}
+		boolean cutoffActive = cutoffSettings != null && cutoffSettings.isActive();
+		StringBuilder sql = new StringBuilder(
+				"WITH latest AS (SELECT MAX(snapshot_date) AS snapshot_date FROM ch_live_companies) " +
+				"INSERT INTO companies (company_number, company_name) " +
+				"SELECT l.company_number, l.company_name " +
+				"FROM ch_live_companies l " +
+				"JOIN latest ON l.snapshot_date = latest.snapshot_date " +
+				"WHERE l.accounts_last_made_up_date IS NOT NULL "
+		);
+		if (cutoffActive) {
+			sql.append("AND l.accounts_last_made_up_date >= ? ");
+		}
+		sql.append(
+				"AND NOT EXISTS (SELECT 1 FROM companies c WHERE c.company_number = l.company_number) " +
+				"ORDER BY l.accounts_last_made_up_date DESC, l.company_number ASC " +
+				"LIMIT ? " +
+				"ON CONFLICT (company_number) DO NOTHING"
+		);
+		try (Connection connection = getInitializedConnection(false);
+				PreparedStatement statement = connection.prepareStatement(sql.toString())) {
+			int i = 0;
+			if (cutoffActive) {
+				statement.setDate(++i, java.sql.Date.valueOf(cutoffSettings.cutoffDate()));
+			}
+			statement.setInt(++i, maxToQueue);
+			int inserted = statement.executeUpdate();
+			connection.commit();
+			return inserted;
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	@Override
+	public LiveEntityXbrlStats getLiveEntityXbrlStats() {
+		try (Connection connection = getInitializedConnection(true)) {
+			ImportCutoffSettings cutoffSettings = getImportCutoffSettings(connection);
+			boolean cutoffActive = cutoffSettings != null && cutoffSettings.isActive();
+
+			StringBuilder filingCutoffClause = new StringBuilder();
+			if (cutoffActive) {
+				if (cutoffSettings.applyToDocumentDate()) {
+					filingCutoffClause.append(" AND (filing_date IS NULL OR filing_date >= ?) AND (document_date IS NULL OR document_date >= ?) ");
+				} else {
+					filingCutoffClause.append(" AND (filing_date IS NULL OR filing_date >= ?) ");
+				}
+			}
+
+			String liveWithinCutoffExpr = cutoffActive
+					? "l.accounts_last_made_up_date >= ?"
+					: "l.accounts_last_made_up_date IS NOT NULL";
+
+			String sql = "WITH latest AS (SELECT MAX(snapshot_date) AS snapshot_date FROM ch_live_companies), " +
+					"xbrl_companies AS (" +
+					"SELECT DISTINCT company_number FROM filings " +
+					"WHERE registry_code = ? AND status != ? AND company_number IS NOT NULL" +
+					filingCutoffClause +
+					") " +
+					"SELECT " +
+					"latest.snapshot_date AS latest_snapshot_date, " +
+					"COUNT(*) AS total_live, " +
+					"COUNT(*) FILTER (WHERE l.accounts_last_made_up_date IS NOT NULL) AS with_accounts, " +
+					"COUNT(*) FILTER (WHERE " + liveWithinCutoffExpr + ") AS within_cutoff, " +
+					"COUNT(*) FILTER (WHERE " + liveWithinCutoffExpr + " AND x.company_number IS NOT NULL) AS with_xbrl_within_cutoff " +
+					"FROM latest " +
+					"JOIN ch_live_companies l ON l.snapshot_date = latest.snapshot_date " +
+					"LEFT JOIN xbrl_companies x ON x.company_number = l.company_number " +
+					"GROUP BY latest.snapshot_date";
+
+			List<Object> params = new ArrayList<>();
+			params.add(RegistryCode.COMPANIES_HOUSE.getCode());
+			params.add(FilingStatus.DELETED.toString());
+			if (cutoffActive) {
+				LocalDateTime cutoffStart = cutoffSettings.cutoffStartOfDay();
+				params.add(cutoffStart);
+				if (cutoffSettings.applyToDocumentDate()) {
+					params.add(cutoffStart);
+				}
+				java.sql.Date cutoffSqlDate = java.sql.Date.valueOf(cutoffSettings.cutoffDate());
+				params.add(cutoffSqlDate);
+				params.add(cutoffSqlDate);
+			}
+
+			try (PreparedStatement statement = connection.prepareStatement(sql)) {
+				bindParameters(statement, params);
+				try (ResultSet rs = statement.executeQuery()) {
+					if (!rs.next()) {
+						return LiveEntityXbrlStats.empty();
+					}
+					java.sql.Date snapshotSqlDate = rs.getDate("latest_snapshot_date");
+					return new LiveEntityXbrlStats(
+							snapshotSqlDate != null ? snapshotSqlDate.toLocalDate() : null,
+							rs.getLong("total_live"),
+							rs.getLong("with_accounts"),
+							rs.getLong("within_cutoff"),
+							rs.getLong("with_xbrl_within_cutoff")
+					);
+				}
+			}
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
 		}

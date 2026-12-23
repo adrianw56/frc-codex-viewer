@@ -48,6 +48,7 @@ import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.IndexedFieldStats;
+import com.frc.codex.model.LiveEntityXbrlStats;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.SearchFieldKey;
@@ -132,6 +133,7 @@ public class AdminController extends BaseController {
 		model.addAttribute("chEnableDailyArchives", properties.enableIndexingDailyArchives());
 		model.addAttribute("chEnableMonthlyArchives", properties.enableIndexingMonthlyArchives());
 		model.addAttribute("chEnableArchiveArchives", properties.enableIndexingArchiveArchives());
+		model.addAttribute("chEnableCompanyData", properties.enableIndexingCompanyData());
 		boolean fcaFilingsEnabled = databaseManager.isFcaFilingsEnabled();
 		AdminFilingStats adminStats = databaseManager.getAdminFilingStats();
 		model.addAttribute("fcaFilingsEnabled", fcaFilingsEnabled);
@@ -180,6 +182,11 @@ public class AdminController extends BaseController {
 		);
 		model.addAttribute("importCutoffMaxDate", LocalDate.now().minusDays(1).toString());
 		model.addAttribute("cutoffHiddenCount", String.format("%,d", adminStats.cutoffHiddenCount()));
+		LiveEntityXbrlStats liveEntityXbrlStats = databaseManager.getLiveEntityXbrlStats();
+		if (liveEntityXbrlStats == null) {
+			liveEntityXbrlStats = LiveEntityXbrlStats.empty();
+		}
+		model.addAttribute("liveEntityXbrlStats", liveEntityXbrlStats);
 		return "admin/index";
 	}
 
@@ -408,31 +415,64 @@ public class AdminController extends BaseController {
 		List<URI> dailyLinks = this.companiesHouseHistoryClient.getDailyDownloadLinks();
 		List<URI> monthlyLinks = this.companiesHouseHistoryClient.getMonthlyDownloadLinks();
 		List<URI> archiveLinks = this.companiesHouseHistoryClient.getArchiveDownloadLinks();
+		List<URI> companyDataLinks = this.companiesHouseHistoryClient.getCompanyDataDownloadLinks();
 		model.addAttribute("dailyLinks", dailyLinks);
 		model.addAttribute("monthlyLinks", monthlyLinks);
 		model.addAttribute("archiveLinks", archiveLinks);
+		model.addAttribute("companyDataLinks", companyDataLinks);
 		return "admin/smoketest/companieshouse/history";
 	}
 
+	private static final int DEFAULT_SMOKETEST_DATABASE_LIMIT = 50;
+	private static final int MAX_SMOKETEST_DATABASE_LIMIT = 200;
+
 	/**
 	 * This endpoint demonstrates the database client functionality
-	 * by loading filing data from the database.
+	 * by loading filing counts and a bounded sample of filings from the database.
 	 */
 	@GetMapping("/admin/smoketest/database")
-	public Object smokeTestDatabasePage(HttpServletRequest request) {
+	public Object smokeTestDatabasePage(
+			HttpServletRequest request,
+			@RequestParam(value = "limit", required = false) Integer limitParam
+	) {
 		if (!authenticateAdmin(request)) {
 			return new ResponseEntity<>("Unauthorized", HttpStatus.UNAUTHORIZED);
 		}
+		int sampleLimit = limitParam == null
+				? DEFAULT_SMOKETEST_DATABASE_LIMIT
+				: Math.max(1, Math.min(limitParam, MAX_SMOKETEST_DATABASE_LIMIT));
+
 		ModelAndView model = new ModelAndView("admin/smoketest/database");
-		List<Filing> pendingFilings = this.databaseManager.getFilingsByStatus(FilingStatus.PENDING);
-		List<Filing> queuedFilings = this.databaseManager.getFilingsByStatus(FilingStatus.QUEUED);
+		Map<FilingStatus, Long> statusCounts = this.databaseManager.getFilingCountsByStatus();
+		long pendingCount = statusCounts.getOrDefault(FilingStatus.PENDING, 0L);
+		long queuedCount = statusCounts.getOrDefault(FilingStatus.QUEUED, 0L);
+		long unprocessedCount = pendingCount + queuedCount;
+		long failedCount = statusCounts.getOrDefault(FilingStatus.FAILED, 0L);
+		long completedCount = statusCounts.getOrDefault(FilingStatus.COMPLETED, 0L);
+
+		List<Filing> pendingFilings = pendingCount > 0
+				? this.databaseManager.getFilingsByStatus(FilingStatus.PENDING, sampleLimit)
+				: List.of();
+		int remainingUnprocessed = sampleLimit - pendingFilings.size();
+		List<Filing> queuedFilings = (remainingUnprocessed > 0 && queuedCount > 0)
+				? this.databaseManager.getFilingsByStatus(FilingStatus.QUEUED, remainingUnprocessed)
+				: List.of();
 		List<Filing> unprocessedFilings = Stream.concat(pendingFilings.stream(), queuedFilings.stream()).toList();
+		List<Filing> failedFilings = failedCount > 0
+				? this.databaseManager.getFilingsByStatus(FilingStatus.FAILED, sampleLimit)
+				: List.of();
+		List<Filing> completedFilings = completedCount > 0
+				? this.databaseManager.getFilingsByStatus(FilingStatus.COMPLETED, sampleLimit)
+				: List.of();
+
 		model.addObject("unprocessedFilings", unprocessedFilings);
-		List<Filing> failedFilings = this.databaseManager.getFilingsByStatus(FilingStatus.FAILED);
+		model.addObject("unprocessedCount", unprocessedCount);
 		model.addObject("failedFilings", failedFilings);
-		List<Filing> completedFilings = this.databaseManager.getFilingsByStatus(FilingStatus.COMPLETED);
+		model.addObject("failedCount", failedCount);
 		model.addObject("completedFilings", completedFilings);
-		boolean healthy = completedFilings.size() > 0 && failedFilings.size() == 0;
+		model.addObject("completedCount", completedCount);
+		model.addObject("sampleLimit", sampleLimit);
+		boolean healthy = completedCount > 0 && failedCount == 0;
 		model.setStatus(healthy ? HttpStatus.OK : HttpStatus.INTERNAL_SERVER_ERROR);
 		return model;
 	}
@@ -462,7 +502,7 @@ public class AdminController extends BaseController {
 	public String smokeTestInvokePage() throws InterruptedException {
 		Filing filing = null;
 		while (filing == null) {
-			List<Filing> pendingFilings = this.databaseManager.getFilingsByStatus(FilingStatus.PENDING);
+			List<Filing> pendingFilings = this.databaseManager.getFilingsByStatus(FilingStatus.PENDING, 1);
 			if (pendingFilings.size() > 0) {
 				filing = pendingFilings.get(0);
 			} else {
@@ -523,7 +563,7 @@ public class AdminController extends BaseController {
 					: List.of(RegistryCode.COMPANIES_HOUSE);
 			for (RegistryCode registryCode : expectedRegistries) {
 				if (!filings.containsKey(registryCode)) {
-					List<Filing> pendingFilings = this.databaseManager.getFilingsByStatus(FilingStatus.PENDING, registryCode);
+					List<Filing> pendingFilings = this.databaseManager.getFilingsByStatus(FilingStatus.PENDING, registryCode, 1);
 					if (pendingFilings.size() > 0) {
 						filings.put(registryCode, pendingFilings.get(0));
 					}

@@ -20,6 +20,7 @@ import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.IndexedFieldStats;
+import com.frc.codex.model.LiveEntityXbrlStats;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.SearchFieldKey;
@@ -38,6 +39,7 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 	private boolean fcaFilingsEnabled = true;
 	private boolean fullTextSearchEnabled = false;
 	private long fullTextIndexedCount = 0;
+	private LiveEntityXbrlStats stubbedLiveEntityXbrlStats = LiveEntityXbrlStats.empty();
 
 	public TestDatabaseManagerImpl() {}
 
@@ -126,11 +128,33 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 	}
 
 	public List<Filing> getFilingsByStatus(FilingStatus status) {
-		return List.of();
+		List<Filing> matches = new java.util.ArrayList<>();
+		for (Filing filing : stubbedSearchFilings) {
+			if (!fcaFilingsEnabled && RegistryCode.FCA.getCode().equalsIgnoreCase(filing.getRegistryCode())) {
+				continue;
+			}
+			if (importCutoffSettings.isExcluded(filing)) {
+				continue;
+			}
+			if (status.toString().equalsIgnoreCase(filing.getStatus())) {
+				matches.add(filing);
+			}
+		}
+		return matches;
 	}
 
 	public List<Filing> getFilingsByStatus(FilingStatus status, RegistryCode registryCode) {
-		return List.of();
+		List<Filing> matches = new java.util.ArrayList<>();
+		for (Filing filing : stubbedSearchFilings) {
+			if (importCutoffSettings.isExcluded(filing)) {
+				continue;
+			}
+			if (status.toString().equalsIgnoreCase(filing.getStatus())
+					&& registryCode.getCode().equalsIgnoreCase(filing.getRegistryCode())) {
+				matches.add(filing);
+			}
+		}
+		return matches;
 	}
 
 	public List<Filing> getFilingsByIds(List<UUID> filingIds) {
@@ -171,6 +195,15 @@ public class TestDatabaseManagerImpl implements DatabaseManager {
 
 	public void setFullTextIndexedCount(long count) {
 		this.fullTextIndexedCount = count;
+	}
+
+	public void setStubbedLiveEntityXbrlStats(LiveEntityXbrlStats stats) {
+		this.stubbedLiveEntityXbrlStats = stats == null ? LiveEntityXbrlStats.empty() : stats;
+	}
+
+	@Override
+	public LiveEntityXbrlStats getLiveEntityXbrlStats() {
+		return stubbedLiveEntityXbrlStats;
 	}
 
 	public long getFilingsCount(SearchFilingsRequest searchFilingsRequest) {

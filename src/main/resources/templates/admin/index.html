@@ -35,6 +35,56 @@
         </table>
     </div>
     <div class="admin-container">
+        <h2 data-i18n="admin:index.liveEntitiesXbrl.header">Live Companies XBRL Coverage</h2>
+        <p data-i18n="admin:index.liveEntitiesXbrl.description">Proportion of live UK companies from the Companies House Free Company Data Product with accounts made up within the active import cutoff that have XBRL accounts indexed in this database.</p>
+        <p th:if="${!liveEntityXbrlStats.hasSnapshot()}" data-i18n="admin:index.liveEntitiesXbrl.noSnapshot">No Companies House Free Company Data Product snapshot has been imported yet. Enable ENABLE_INDEXING_COMPANY_DATA to import live company snapshots.</p>
+        <div th:if="${liveEntityXbrlStats.hasSnapshot()}">
+            <p>
+                <span data-i18n="admin:index.liveEntitiesXbrl.snapshotDate">Latest snapshot date:</span>
+                <strong th:text="${liveEntityXbrlStats.latestSnapshotDate()}">N/A</strong>
+                <span th:if="${importCutoffSettings.isActive()}">
+                    &nbsp;|&nbsp;
+                    <span data-i18n="admin:index.liveEntitiesXbrl.cutoffLabel">Cutoff (accounts made up on or after):</span>
+                    <strong th:text="${importCutoffDateValue}">N/A</strong>
+                </span>
+            </p>
+            <table>
+                <tr>
+                    <th data-i18n="admin:index.liveEntitiesXbrl.totalLive">Total Live Entities in Snapshot</th>
+                    <td th:text="${#numbers.formatInteger(liveEntityXbrlStats.totalLiveEntities(), 1, 'COMMA')}">0</td>
+                </tr>
+                <tr>
+                    <th data-i18n="admin:index.liveEntitiesXbrl.withAccounts">Live Entities With Accounts Filed</th>
+                    <td th:text="${#numbers.formatInteger(liveEntityXbrlStats.liveEntitiesWithAccounts(), 1, 'COMMA')}">0</td>
+                </tr>
+                <tr>
+                    <th data-i18n="admin:index.liveEntitiesXbrl.withinCutoff">Live Entities Within Cutoff Dates</th>
+                    <td th:text="${#numbers.formatInteger(liveEntityXbrlStats.liveEntitiesWithinCutoff(), 1, 'COMMA')}">0</td>
+                </tr>
+                <tr>
+                    <th data-i18n="admin:index.liveEntitiesXbrl.withXbrlWithinCutoff">Filed XBRL Accounts (Within Cutoff)</th>
+                    <td>
+                        <span th:text="${#numbers.formatInteger(liveEntityXbrlStats.liveEntitiesWithXbrlWithinCutoff(), 1, 'COMMA')}">0</span>
+                        /
+                        <span th:text="${#numbers.formatInteger(liveEntityXbrlStats.liveEntitiesWithinCutoff(), 1, 'COMMA')}">0</span>
+                        (<strong th:text="${liveEntityXbrlStats.formattedPercentWithXbrlWithinCutoff()}">0.0%</strong>)
+                        <div style="display:inline-block; width: 120px; height: 10px; background: #dee0e2; margin-left: 8px; vertical-align: middle;">
+                            <div th:style="|width: ${liveEntityXbrlStats.percentWithXbrlWithinCutoff()}%; height: 100%; background: #00703c;|"></div>
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <th data-i18n="admin:index.liveEntitiesXbrl.withoutXbrlWithinCutoff">Without XBRL Accounts Indexed (Within Cutoff)</th>
+                    <td th:text="${#numbers.formatInteger(liveEntityXbrlStats.liveEntitiesWithoutXbrlWithinCutoff(), 1, 'COMMA')}">0</td>
+                </tr>
+                <tr>
+                    <th data-i18n="admin:index.liveEntitiesXbrl.shareOfAllLive">Share of All Live Entities With XBRL Indexed</th>
+                    <td th:text="${liveEntityXbrlStats.formattedPercentWithXbrlOfAllLive()}">0.0%</td>
+                </tr>
+            </table>
+        </div>
+    </div>
+    <div class="admin-container">
         <h2 data-i18n="admin:index.searchSettings.header">Frontend Search Fields</h2>
         <p data-i18n="admin:index.searchSettings.description">Toggle which fields appear inside the Advanced search block on the frontend. If all fields are disabled, the Advanced search block is hidden.</p>
         <form method="post" action="/admin/search-settings">
@@ -212,6 +262,10 @@
             <tr>
                 <th data-i18n="admin:index.configuration.coho.historicArchives">Companies House Historic Archives Enabled</th>
                 <td th:text="${chEnableArchiveArchives}">N/A</td>
+            </tr>
+            <tr>
+                <th data-i18n="admin:index.configuration.coho.companyData">Companies House Free Company Data Product Enabled</th>
+                <td th:text="${chEnableCompanyData}">N/A</td>
             </tr>
             <tr>
                 <th data-i18n="admin:index.configuration.coho.localArchivesEnabled">Companies House Local Archives Enabled</th>

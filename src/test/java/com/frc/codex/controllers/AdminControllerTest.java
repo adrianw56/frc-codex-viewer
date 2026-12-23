@@ -24,6 +24,7 @@ import com.frc.codex.fulltext.impl.TestFullTextSearchServiceImpl;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.ImportCutoffSettings;
+import com.frc.codex.model.LiveEntityXbrlStats;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.RegistryCode;
 
@@ -50,6 +51,7 @@ class AdminControllerTest {
 		databaseManager.setFcaFilingsEnabled(true);
 		databaseManager.setFullTextSearchEnabled(false);
 		databaseManager.setFullTextIndexedCount(0);
+		databaseManager.setStubbedLiveEntityXbrlStats(LiveEntityXbrlStats.empty());
 		databaseManager.setStubbedSearchFilings(List.of());
 		fullTextSearchService.reset();
 	}
@@ -413,5 +415,102 @@ class AdminControllerTest {
 				.expectHeader().valueEquals("Location", "/admin?status=import-cutoff-cleared");
 
 		assertThat(databaseManager.getImportCutoffSettings().isActive()).isFalse();
+	}
+
+	@Test
+	void smokeTestDatabaseBoundsSampleAndReportsTotalCounts() {
+		Filing completed1 = Filing.builder()
+				.filingId("55555555-5555-5555-5555-555555555551")
+				.status(FilingStatus.COMPLETED.toString())
+				.registryCode(RegistryCode.COMPANIES_HOUSE.getCode())
+				.companyName("ALPHA LTD")
+				.companyNumber("00000001")
+				.build();
+		Filing completed2 = Filing.builder()
+				.filingId("55555555-5555-5555-5555-555555555552")
+				.status(FilingStatus.COMPLETED.toString())
+				.registryCode(RegistryCode.COMPANIES_HOUSE.getCode())
+				.companyName("BETA LTD")
+				.companyNumber("00000002")
+				.build();
+		Filing completed3 = Filing.builder()
+				.filingId("55555555-5555-5555-5555-555555555553")
+				.status(FilingStatus.COMPLETED.toString())
+				.registryCode(RegistryCode.COMPANIES_HOUSE.getCode())
+				.companyName("GAMMA LTD")
+				.companyNumber("00000003")
+				.build();
+		databaseManager.setStubbedSearchFilings(List.of(completed1, completed2, completed3));
+
+		restClient.get().uri("/admin/smoketest/database?limit=2")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class)
+				.value(body -> {
+					assertThat(body).contains("showing 2 of 3");
+					assertThat(body).contains("ALPHA LTD");
+					assertThat(body).contains("BETA LTD");
+					assertThat(body).doesNotContain("GAMMA LTD");
+				});
+
+		// Adding a failed filing makes the endpoint return 500 while still bounded
+		Filing failed = Filing.builder()
+				.filingId("55555555-5555-5555-5555-555555555554")
+				.status(FilingStatus.FAILED.toString())
+				.registryCode(RegistryCode.COMPANIES_HOUSE.getCode())
+				.companyName("BROKEN LTD")
+				.companyNumber("00000004")
+				.build();
+		databaseManager.setStubbedSearchFilings(List.of(completed1, completed2, completed3, failed));
+
+		restClient.get().uri("/admin/smoketest/database?limit=2")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.exchange()
+				.expectStatus().isEqualTo(500)
+				.expectBody(String.class)
+				.value(body -> {
+					assertThat(body).contains("BROKEN LTD");
+					assertThat(body).contains("showing 2 of 3");
+				});
+	}
+
+	@Test
+	void adminIndexShowsLiveEntitiesXbrlCoverageStats() {
+		restClient.get().uri("/admin")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class)
+				.value(body -> {
+					assertThat(body).contains("Live Companies XBRL Coverage");
+					assertThat(body).contains("No Companies House Free Company Data Product snapshot has been imported yet.");
+				});
+
+		databaseManager.updateImportCutoffSettings(new ImportCutoffSettings(LocalDate.of(2024, 1, 1), false));
+		databaseManager.setStubbedLiveEntityXbrlStats(new LiveEntityXbrlStats(
+				LocalDate.of(2026, 12, 23),
+				5_000_000L,
+				3_200_000L,
+				2_000_000L,
+				1_500_000L
+		));
+
+		restClient.get().uri("/admin")
+				.cookie("frc_codex_admin_key", "XYZ")
+				.exchange()
+				.expectStatus().isOk()
+				.expectBody(String.class)
+				.value(body -> {
+					assertThat(body).contains("2026-12-23");
+					assertThat(body).contains("2024-01-01");
+					assertThat(body).contains("5,000,000");
+					assertThat(body).contains("3,200,000");
+					assertThat(body).contains("2,000,000");
+					assertThat(body).contains("1,500,000");
+					assertThat(body).contains("75.0%");
+					assertThat(body).contains("500,000");
+					assertThat(body).contains("30.0%");
+				});
 	}
 }

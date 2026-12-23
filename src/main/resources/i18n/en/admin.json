@@ -6,6 +6,7 @@
     },
     "history": {
       "archive": "Archive",
+      "companyData": "Company Data Product",
       "daily": "Daily",
       "header": "Companies House Bulk Downloads",
       "monthly": "Monthly"
@@ -38,6 +39,7 @@
   "index": {
     "configuration": {
       "coho": {
+        "companyData": "Companies House Free Company Data Product Enabled",
         "dailyArchives": "Companies House Daily Archives Enabled",
         "docApiUrl": "Companies House Document API URL",
         "historicArchives": "Companies House Historic Archives Enabled",
@@ -103,6 +105,19 @@
       "header": "Indexed Fields Coverage",
       "populated": "Populated",
       "totalFilings": "Total non-deleted filings:"
+    },
+    "liveEntitiesXbrl": {
+      "cutoffLabel": "Cutoff (accounts made up on or after):",
+      "description": "Proportion of live UK companies from the Companies House Free Company Data Product with accounts made up within the active import cutoff that have XBRL accounts indexed in this database.",
+      "header": "Live Companies XBRL Coverage",
+      "noSnapshot": "No Companies House Free Company Data Product snapshot has been imported yet. Enable ENABLE_INDEXING_COMPANY_DATA to import live company snapshots.",
+      "shareOfAllLive": "Share of All Live Entities With XBRL Indexed",
+      "snapshotDate": "Latest snapshot date:",
+      "totalLive": "Total Live Entities in Snapshot",
+      "withAccounts": "Live Entities With Accounts Filed",
+      "withinCutoff": "Live Entities Within Cutoff Dates",
+      "withoutXbrlWithinCutoff": "Without XBRL Accounts Indexed (Within Cutoff)",
+      "withXbrlWithinCutoff": "Filed XBRL Accounts (Within Cutoff)"
     },
     "localArchives": {
       "description": "Source Companies House monthly and historic archive ZIP files (Accounts_Monthly_Data-*.zip) from a local server directory before checking Companies House. Already processed ZIP filenames will not be processed again.",

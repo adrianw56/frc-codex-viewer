@@ -39,6 +39,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import com.frc.codex.clients.companieshouse.BasicCompanyDataParser;
 import com.frc.codex.clients.companieshouse.CompaniesHouseClient;
 import com.frc.codex.clients.companieshouse.CompaniesHouseCompaniesIndexer;
 import com.frc.codex.clients.companieshouse.CompaniesHouseHistoryClient;
@@ -76,6 +77,8 @@ import software.amazon.awssdk.services.lambda.model.InvokeResponse;
 @Profile("application")
 public class IndexerImpl implements Indexer {
 	private static final Logger LOG = LoggerFactory.getLogger(IndexerImpl.class);
+	private static final int COMPANY_DATA_UPSERT_BATCH_SIZE = 5000;
+	private static final int COMPANY_DATA_UNLIMITED_QUEUE_BATCH_SIZE = 5000;
 	private final CompaniesHouseCompaniesIndexer companiesHouseCompaniesIndexer;
 	private final CompaniesHouseClient companiesHouseClient;
 	private final CompaniesHouseHistoryClient companiesHouseHistoryClient;
@@ -439,6 +442,18 @@ public class IndexerImpl implements Indexer {
 
 		if (!properties.enableIndexingDailyArchives() &&
 				!properties.enableIndexingMonthlyArchives() &&
+				!properties.enableIndexingArchiveArchives() &&
+				!properties.enableIndexingCompanyData()
+		) {
+			return;
+		}
+
+		if (properties.enableIndexingCompanyData()) {
+			ingestCompaniesHouseCompanyData(processedArchiveFilenames);
+		}
+
+		if (!properties.enableIndexingDailyArchives() &&
+				!properties.enableIndexingMonthlyArchives() &&
 				!properties.enableIndexingArchiveArchives()
 		) {
 			return;
@@ -473,6 +488,78 @@ public class IndexerImpl implements Indexer {
 					return;
 				}
 			}
+		}
+	}
+
+	private void ingestCompaniesHouseCompanyData(Set<String> processedArchiveFilenames) {
+		List<URI> downloadLinks = companiesHouseHistoryClient.getCompanyDataDownloadLinks();
+		for (URI uri : downloadLinks) {
+			if (!processCompanyDataArchive(uri, processedArchiveFilenames)) {
+				break;
+			}
+		}
+		int limit = properties.unprocessedCompaniesLimit();
+		int maxToQueue;
+		if (limit < 0) {
+			maxToQueue = COMPANY_DATA_UNLIMITED_QUEUE_BATCH_SIZE;
+		} else {
+			long incomplete = databaseManager.getIncompleteCompaniesCount();
+			long remaining = limit - incomplete;
+			if (remaining <= 0) {
+				return;
+			}
+			maxToQueue = (int) Math.min(remaining, COMPANY_DATA_UNLIMITED_QUEUE_BATCH_SIZE);
+		}
+		int queued = databaseManager.queueLiveCompaniesForIndexing(
+				maxToQueue,
+				databaseManager.getImportCutoffSettings()
+		);
+		if (queued > 0) {
+			LOG.info("Queued {} live companies from Free Company Data Product for filing history indexing.", queued);
+		}
+	}
+
+	private boolean processCompanyDataArchive(URI uri, Set<String> processedArchiveFilenames) {
+		String filename = new File(uri.getPath()).getName();
+		if (processedArchiveFilenames.contains(filename) || databaseManager.companiesHouseArchiveExists(filename)) {
+			LOG.debug("Skipping existing CH company data archive: {}", uri);
+			return true;
+		}
+		Path tempFile;
+		try {
+			tempFile = Files.createTempFile(filename, ".zip");
+		} catch (IOException e) {
+			LOG.error("Failed to create temporary file for company data archive", e);
+			return false;
+		}
+		try (Closeable ignored = () -> Files.deleteIfExists(tempFile)) {
+			LOG.info("Downloading company data archive: {}", uri);
+			try {
+				companiesHouseHistoryClient.downloadArchive(uri, tempFile);
+			} catch (IOException e) {
+				LOG.error("Failed to download company data archive: {}", uri, e);
+				return false;
+			}
+			LocalDate snapshotDate = BasicCompanyDataParser.extractSnapshotDate(filename, LocalDate.now());
+			long count = BasicCompanyDataParser.parseZip(
+					tempFile,
+					snapshotDate,
+					COMPANY_DATA_UPSERT_BATCH_SIZE,
+					databaseManager::upsertLiveCompanies
+			);
+			CompaniesHouseArchive archive = CompaniesHouseArchive.builder()
+					.filename(filename)
+					.uri(uri)
+					.archiveType(ArchiveType.COMPANY_DATA.getCode())
+					.build();
+			databaseManager.createCompaniesHouseArchive(archive);
+			processedArchiveFilenames.add(filename);
+			LOG.info("Completed company data archive {} (snapshot {}): {} live companies upserted.",
+					filename, snapshotDate, count);
+			return true;
+		} catch (Exception e) {
+			LOG.error("Failed to process company data archive {}: {}", uri, e.getMessage(), e);
+			return false;
 		}
 	}
 

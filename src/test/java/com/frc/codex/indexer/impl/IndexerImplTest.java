@@ -54,6 +54,7 @@ import com.frc.codex.model.FilingPayload;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
 import com.frc.codex.model.ImportCutoffSettings;
+import com.frc.codex.model.LiveCompany;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.PreIndexedFiling;
@@ -491,5 +492,55 @@ class IndexerImplTest {
 		verify(fcaClient, times(1)).fetchAllSinceDate(expectedStart);
 		verify(databaseManager, never()).filingExists("FCA", "seq-old");
 		verify(databaseManager, times(1)).createFiling(any(NewFilingRequest.class));
+	}
+
+	@Test
+	void indexCompaniesFromCompaniesHouseArchives_ingestsCompanyDataAndQueuesRemainingCapacity() throws Exception {
+		when(databaseManager.getLocalArchiveSettings()).thenReturn(LocalArchiveSettings.disabled());
+		when(properties.enableIndexingDailyArchives()).thenReturn(false);
+		when(properties.enableIndexingMonthlyArchives()).thenReturn(false);
+		when(properties.enableIndexingArchiveArchives()).thenReturn(false);
+		when(properties.enableIndexingCompanyData()).thenReturn(true);
+		when(properties.unprocessedCompaniesLimit()).thenReturn(100);
+		when(databaseManager.getIncompleteCompaniesCount()).thenReturn(25L);
+		ImportCutoffSettings cutoff = new ImportCutoffSettings(LocalDate.of(2024, 1, 1), false);
+		when(databaseManager.getImportCutoffSettings()).thenReturn(cutoff);
+
+		URI part1 = URI.create("https://download.companieshouse.gov.uk/BasicCompanyData-2026-12-23-part1_7.zip");
+		when(companiesHouseHistoryClient.getCompanyDataDownloadLinks()).thenReturn(List.of(part1));
+		when(databaseManager.companiesHouseArchiveExists("BasicCompanyData-2026-12-23-part1_7.zip")).thenReturn(false);
+
+		String csv = String.join("\n",
+				"CompanyName, CompanyNumber,CompanyStatus,CompanyCategory,Accounts.AccountCategory,Accounts.LastMadeUpDate,IncorporationDate",
+				"\"ALPHA LTD\",\"00000001\",\"Active\",\"Private Limited Company\",\"FULL\",\"31/12/2025\",\"01/01/2010\"",
+				"\"BETA LTD\",\"00000002\",\"Active\",\"Private Limited Company\",\"NO ACCOUNTS FILED\",\"\",\"01/01/2026\""
+		);
+		doAnswer(inv -> {
+			Path target = inv.getArgument(1);
+			try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(target))) {
+				zos.putNextEntry(new ZipEntry("BasicCompanyData-2026-12-23-part1_7.csv"));
+				zos.write(csv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+				zos.closeEntry();
+			}
+			return null;
+		}).when(companiesHouseHistoryClient).downloadArchive(eq(part1), any(Path.class));
+
+		List<LiveCompany> upserted = new ArrayList<>();
+		doAnswer(inv -> {
+			List<LiveCompany> batch = inv.getArgument(0);
+			upserted.addAll(batch);
+			return null;
+		}).when(databaseManager).upsertLiveCompanies(any());
+		when(databaseManager.queueLiveCompaniesForIndexing(75, cutoff)).thenReturn(1);
+
+		indexer.indexCompaniesFromCompaniesHouseArchives();
+
+		assertEquals(2, upserted.size());
+		assertEquals("00000001", upserted.get(0).companyNumber());
+		assertEquals("ALPHA LTD", upserted.get(0).companyName());
+		assertEquals(LocalDate.of(2026, 12, 23), upserted.get(0).snapshotDate());
+		verify(databaseManager, times(1)).createCompaniesHouseArchive(any(CompaniesHouseArchive.class));
+		verify(databaseManager, times(1)).queueLiveCompaniesForIndexing(75, cutoff);
+		verify(databaseManager, never()).getCompaniesCompanyNumbers();
 	}
 }
