@@ -38,8 +38,10 @@ import com.frc.codex.clients.companieshouse.LocalArchiveScanner;
 import com.frc.codex.clients.companieshouse.LocalArchiveUri;
 import com.frc.codex.database.DatabaseManager;
 import com.frc.codex.fulltext.FullTextSearchService;
+import com.frc.codex.model.ExistingFilingSource;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.ImportCutoffSettings;
+import com.frc.codex.model.LocalArchiveFilingUpgrade;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.PreIndexedFiling;
@@ -96,6 +98,17 @@ public class LocalArchiveIngester implements AutoCloseable {
 			String plainText
 	) { }
 
+	private record UpgradeCandidate(CandidateEntry entry, ExistingFilingSource existing) { }
+
+	private record RawUpgradeCandidate(UpgradeCandidate upgrade, byte[] bytes) { }
+
+	private record ParsedUpgrade(
+			LocalArchiveFilingUpgrade upgrade,
+			String plainText
+	) { }
+
+	private record BatchWriteResult(int insertedCount, int upgradedCount) { }
+
 	public LocalArchiveIngester(
 			DatabaseManager databaseManager,
 			FullTextSearchService fullTextSearchService,
@@ -148,6 +161,7 @@ public class LocalArchiveIngester implements AutoCloseable {
 		LOG.info("Starting direct local archive ingestion: {}", localArchive.path());
 		long startMs = System.currentTimeMillis();
 		long ingestedCount = 0L;
+		long upgradedCount = 0L;
 		long skippedCutoffCount = 0L;
 		long skippedExistingCount = 0L;
 		long nextProgressLogAt = PROGRESS_LOG_INTERVAL;
@@ -199,7 +213,7 @@ public class LocalArchiveIngester implements AutoCloseable {
 			boolean hitLimit = false;
 			boolean disabledMidRun = false;
 			Boolean openSearchHealthy = null;
-			Future<Integer> pendingWrite = null;
+			Future<BatchWriteResult> pendingWrite = null;
 
 			for (int offset = 0; offset < candidates.size(); offset += chunkSize) {
 				LocalArchiveSettings currentLocalSettings = databaseManager.getLocalArchiveSettings();
@@ -222,16 +236,27 @@ public class LocalArchiveIngester implements AutoCloseable {
 				for (CandidateEntry c : chunk) {
 					chunkCompanies.add(c.companyNumber());
 				}
-				Set<String> existingKeys = databaseManager.findExistingFilingCompanyDocumentKeys(
-						RegistryCode.COMPANIES_HOUSE,
-						chunkCompanies
-				);
+				Map<String, ExistingFilingSource> existingSources =
+						databaseManager.findExistingFilingSourcesByCompanyDocumentKey(
+								RegistryCode.COMPANIES_HOUSE,
+								chunkCompanies
+						);
 
 				List<CandidateEntry> toIngest = new ArrayList<>(chunk.size());
+				List<UpgradeCandidate> toUpgrade = new ArrayList<>();
 				for (CandidateEntry c : chunk) {
 					String key = c.companyDocKey();
-					if (existingKeys.contains(key) || !seenInArchive.add(key)) {
+					if (!seenInArchive.add(key)) {
 						skippedExistingCount++;
+						continue;
+					}
+					ExistingFilingSource existing = existingSources.get(key);
+					if (existing != null) {
+						if (existing.canUpgradeToLocal()) {
+							toUpgrade.add(new UpgradeCandidate(c, existing));
+						} else {
+							skippedExistingCount++;
+						}
 						continue;
 					}
 					if (remainingBudget > 0L && toIngest.size() >= remainingBudget) {
@@ -241,7 +266,7 @@ public class LocalArchiveIngester implements AutoCloseable {
 					toIngest.add(c);
 				}
 
-				if (toIngest.isEmpty()) {
+				if (toIngest.isEmpty() && toUpgrade.isEmpty()) {
 					if (hitLimit) {
 						break;
 					}
@@ -274,7 +299,45 @@ public class LocalArchiveIngester implements AutoCloseable {
 					}
 				}
 
-				if (rawCandidates.isEmpty()) {
+				// For upgrades of API-sourced filings, skip ZIP decompression completely when
+				// metadata and (if enabled) full text are already indexed.
+				List<ParsedUpgrade> parsedUpgrades = new ArrayList<>(toUpgrade.size());
+				List<RawUpgradeCandidate> rawUpgrades = new ArrayList<>();
+				for (UpgradeCandidate u : toUpgrade) {
+					boolean needsFullTextForEntry = extractFullText && u.existing().needsFullText();
+					boolean needsParsing = u.existing().needsMetadata() || needsFullTextForEntry;
+					if (!needsParsing) {
+						String localUri = LocalArchiveUri.build(rootDirectory, localArchive.path(), u.entry().entryName());
+						parsedUpgrades.add(new ParsedUpgrade(
+								new LocalArchiveFilingUpgrade(
+										u.existing().filingId(),
+										localUri,
+										localUri,
+										u.entry().format(),
+										null,
+										false,
+										null,
+										null,
+										null,
+										null,
+										null
+								),
+								null
+						));
+						continue;
+					}
+					ZipEntry zipEntry = zipFile.getEntry(u.entry().entryName());
+					if (zipEntry == null) {
+						continue;
+					}
+					try (InputStream is = zipFile.getInputStream(zipEntry)) {
+						rawUpgrades.add(new RawUpgradeCandidate(u, is.readAllBytes()));
+					} catch (IOException e) {
+						LOG.warn("Failed reading entry {} for local upgrade from {}: {}", u.entry().entryName(), filename, e.getMessage());
+					}
+				}
+
+				if (rawCandidates.isEmpty() && parsedUpgrades.isEmpty() && rawUpgrades.isEmpty()) {
 					if (hitLimit) {
 						break;
 					}
@@ -283,38 +346,53 @@ public class LocalArchiveIngester implements AutoCloseable {
 
 				// Parse metadata, company name, and optional plain text in parallel while the
 				// previous chunk's DB + OpenSearch bulk write finishes concurrently.
-				List<ParsedCandidate> parsed = parseChunkInParallel(
-						rawCandidates,
-						rootDirectory,
-						localArchive.path(),
-						archiveFilingDate,
-						extractFullText
-				);
+				List<ParsedCandidate> parsed = rawCandidates.isEmpty()
+						? List.of()
+						: parseChunkInParallel(
+								rawCandidates,
+								rootDirectory,
+								localArchive.path(),
+								archiveFilingDate,
+								extractFullText
+						);
+				if (!rawUpgrades.isEmpty()) {
+					parsedUpgrades.addAll(parseUpgradesInParallel(
+							rawUpgrades,
+							rootDirectory,
+							localArchive.path(),
+							extractFullText
+					));
+				}
 
 				// Drain previous async write before submitting the next one (bounds in-flight memory to 1 chunk)
 				if (pendingWrite != null) {
-					ingestedCount += awaitWrite(pendingWrite);
+					BatchWriteResult writeResult = awaitWrite(pendingWrite);
+					ingestedCount += writeResult.insertedCount();
+					upgradedCount += writeResult.upgradedCount();
 					pendingWrite = null;
 				}
 
-				if (!parsed.isEmpty()) {
-					if (remainingBudget > 0L) {
+				if (!parsed.isEmpty() || !parsedUpgrades.isEmpty()) {
+					if (remainingBudget > 0L && !parsed.isEmpty()) {
 						remainingBudget = Math.max(0L, remainingBudget - parsed.size());
 					}
 					final boolean shouldIndexOpenSearch = extractFullText && Boolean.TRUE.equals(openSearchHealthy);
-					final List<ParsedCandidate> batchToWrite = parsed;
+					final List<ParsedCandidate> batchToInsert = parsed;
+					final List<ParsedUpgrade> batchToUpgrade = parsedUpgrades;
 					pendingWrite = writerPool.submit(() -> persistAndIndexBatch(
-							batchToWrite,
+							batchToInsert,
+							batchToUpgrade,
 							shouldIndexOpenSearch,
 							filename
 					));
 				}
 
-				if (ingestedCount >= nextProgressLogAt) {
+				if (ingestedCount + upgradedCount >= nextProgressLogAt) {
 					double elapsedSec = Math.max(0.001, (System.currentTimeMillis() - startMs) / 1000.0);
 					LOG.info(
-							"Local archive {} progress: ingested={}, skippedExisting={}, rate={} filings/sec",
-							filename, ingestedCount, skippedExistingCount, String.format(Locale.ROOT, "%.1f", ingestedCount / elapsedSec)
+							"Local archive {} progress: ingested={}, upgradedToLocal={}, skippedExisting={}, rate={} filings/sec",
+							filename, ingestedCount, upgradedCount, skippedExistingCount,
+							String.format(Locale.ROOT, "%.1f", (ingestedCount + upgradedCount) / elapsedSec)
 					);
 					nextProgressLogAt += PROGRESS_LOG_INTERVAL;
 				}
@@ -325,7 +403,9 @@ public class LocalArchiveIngester implements AutoCloseable {
 			}
 
 			if (pendingWrite != null) {
-				ingestedCount += awaitWrite(pendingWrite);
+				BatchWriteResult writeResult = awaitWrite(pendingWrite);
+				ingestedCount += writeResult.insertedCount();
+				upgradedCount += writeResult.upgradedCount();
 			}
 
 			if (disabledMidRun) {
@@ -334,10 +414,10 @@ public class LocalArchiveIngester implements AutoCloseable {
 			if (hitLimit) {
 				double elapsedSec = Math.max(0.001, (System.currentTimeMillis() - startMs) / 1000.0);
 				LOG.info(
-						"Paused local archive {} at CH filing limit: ingested={}, skippedExisting={}, elapsed={}s ({} filings/sec).",
-						filename, ingestedCount, skippedExistingCount,
+						"Paused local archive {} at CH filing limit: ingested={}, upgradedToLocal={}, skippedExisting={}, elapsed={}s ({} filings/sec).",
+						filename, ingestedCount, upgradedCount, skippedExistingCount,
 						String.format(Locale.ROOT, "%.1f", elapsedSec),
-						String.format(Locale.ROOT, "%.1f", ingestedCount / elapsedSec)
+						String.format(Locale.ROOT, "%.1f", (ingestedCount + upgradedCount) / elapsedSec)
 				);
 				return ArchiveResult.STOPPED_AT_LIMIT;
 			}
@@ -356,12 +436,69 @@ public class LocalArchiveIngester implements AutoCloseable {
 
 		double elapsedSec = Math.max(0.001, (System.currentTimeMillis() - startMs) / 1000.0);
 		LOG.info(
-				"Completed direct local archive {}: ingested={}, skippedExisting={}, skippedCutoff={}, elapsed={}s ({} filings/sec).",
-				filename, ingestedCount, skippedExistingCount, skippedCutoffCount,
+				"Completed direct local archive {}: ingested={}, upgradedToLocal={}, skippedExisting={}, skippedCutoff={}, elapsed={}s ({} filings/sec).",
+				filename, ingestedCount, upgradedCount, skippedExistingCount, skippedCutoffCount,
 				String.format(Locale.ROOT, "%.1f", elapsedSec),
-				String.format(Locale.ROOT, "%.1f", ingestedCount / elapsedSec)
+				String.format(Locale.ROOT, "%.1f", (ingestedCount + upgradedCount) / elapsedSec)
 		);
 		return ArchiveResult.COMPLETED;
+	}
+
+	private List<ParsedUpgrade> parseUpgradesInParallel(
+			List<RawUpgradeCandidate> rawUpgrades,
+			Path rootDirectory,
+			Path zipPath,
+			boolean extractFullText
+	) {
+		List<Callable<ParsedUpgrade>> tasks = new ArrayList<>(rawUpgrades.size());
+		for (RawUpgradeCandidate raw : rawUpgrades) {
+			tasks.add(() -> parseOneUpgrade(raw, rootDirectory, zipPath, extractFullText));
+		}
+		List<ParsedUpgrade> results = new ArrayList<>(rawUpgrades.size());
+		try {
+			List<Future<ParsedUpgrade>> futures = parserPool.invokeAll(tasks);
+			for (Future<ParsedUpgrade> future : futures) {
+				try {
+					ParsedUpgrade parsed = future.get();
+					if (parsed != null) {
+						results.add(parsed);
+					}
+				} catch (ExecutionException e) {
+					LOG.warn("Failed parsing local archive entry for upgrade: {}",
+							e.getCause() != null ? e.getCause().getMessage() : e.getMessage());
+				}
+			}
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+		return results;
+	}
+
+	private ParsedUpgrade parseOneUpgrade(
+			RawUpgradeCandidate raw,
+			Path rootDirectory,
+			Path zipPath,
+			boolean extractFullText
+	) {
+		UpgradeCandidate u = raw.upgrade();
+		boolean includeFullText = extractFullText && u.existing().needsFullText();
+		LocalArchiveFilingExtractor.ExtractedFilingData extracted =
+				LocalArchiveFilingExtractor.extract(raw.bytes(), u.entry().entryName(), includeFullText);
+		String localUri = LocalArchiveUri.build(rootDirectory, zipPath, u.entry().entryName());
+		LocalArchiveFilingUpgrade upgrade = new LocalArchiveFilingUpgrade(
+				u.existing().filingId(),
+				localUri,
+				localUri,
+				u.entry().format(),
+				extracted.companyName(),
+				u.existing().needsMetadata(),
+				extracted.entityDormant(),
+				extracted.accountingStandardsApplied(),
+				extracted.accountsStatusAuditedOrUnaudited(),
+				extracted.accountsType(),
+				extracted.legalFormEntity()
+		);
+		return new ParsedUpgrade(upgrade, includeFullText ? extracted.plainText() : null);
 	}
 
 	private List<ParsedCandidate> parseChunkInParallel(
@@ -481,47 +618,81 @@ public class LocalArchiveIngester implements AutoCloseable {
 		return "local:" + companyNumber + ":" + docDateCompact;
 	}
 
-	private int persistAndIndexBatch(
-			List<ParsedCandidate> parsed,
+	private BatchWriteResult persistAndIndexBatch(
+			List<ParsedCandidate> parsedInserts,
+			List<ParsedUpgrade> parsedUpgrades,
 			boolean indexOpenSearch,
 			String filename
 	) {
-		List<PreIndexedFiling> preIndexedBatch = new ArrayList<>(parsed.size());
-		Map<String, String> plainTextByExternalId = indexOpenSearch ? new HashMap<>(parsed.size()) : Map.of();
-		for (ParsedCandidate p : parsed) {
-			preIndexedBatch.add(p.preIndexedFiling());
-			if (indexOpenSearch && p.plainText() != null) {
-				plainTextByExternalId.put(p.preIndexedFiling().request().getExternalFilingId(), p.plainText());
+		int insertedCount = 0;
+		int upgradedCount = 0;
+		Map<Filing, String> toIndex = indexOpenSearch ? new LinkedHashMap<>() : Map.of();
+
+		if (!parsedInserts.isEmpty()) {
+			List<PreIndexedFiling> preIndexedBatch = new ArrayList<>(parsedInserts.size());
+			Map<String, String> plainTextByExternalId = indexOpenSearch ? new HashMap<>(parsedInserts.size()) : Map.of();
+			for (ParsedCandidate p : parsedInserts) {
+				preIndexedBatch.add(p.preIndexedFiling());
+				if (indexOpenSearch && p.plainText() != null) {
+					plainTextByExternalId.put(p.preIndexedFiling().request().getExternalFilingId(), p.plainText());
+				}
+			}
+
+			List<Filing> inserted = databaseManager.createPreIndexedFilings(preIndexedBatch);
+			insertedCount = inserted.size();
+			if (indexOpenSearch && !inserted.isEmpty()) {
+				for (Filing f : inserted) {
+					String text = plainTextByExternalId.get(f.getExternalFilingId());
+					if (text != null) {
+						toIndex.put(f, text);
+					}
+				}
 			}
 		}
 
-		List<Filing> inserted = databaseManager.createPreIndexedFilings(preIndexedBatch);
-		if (indexOpenSearch && !inserted.isEmpty()) {
-			Map<Filing, String> toIndex = new LinkedHashMap<>(inserted.size());
-			for (Filing f : inserted) {
-				String text = plainTextByExternalId.get(f.getExternalFilingId());
-				if (text != null) {
-					toIndex.put(f, text);
+		if (!parsedUpgrades.isEmpty()) {
+			List<LocalArchiveFilingUpgrade> upgradeBatch = new ArrayList<>(parsedUpgrades.size());
+			Map<UUID, String> upgradePlainTextById = indexOpenSearch ? new LinkedHashMap<>() : Map.of();
+			for (ParsedUpgrade p : parsedUpgrades) {
+				upgradeBatch.add(p.upgrade());
+				if (indexOpenSearch && p.plainText() != null) {
+					upgradePlainTextById.put(p.upgrade().filingId(), p.plainText());
 				}
 			}
-			if (!toIndex.isEmpty()) {
-				try {
-					Set<UUID> indexedIds = fullTextSearchService.indexFilingsBulk(toIndex);
-					if (!indexedIds.isEmpty()) {
-						databaseManager.markFullTextIndexedBatch(indexedIds);
+			upgradedCount = databaseManager.upgradeFilingsToLocalArchive(upgradeBatch);
+			if (upgradedCount > 0 && indexOpenSearch && !upgradePlainTextById.isEmpty()) {
+				List<Filing> upgradedFilings = databaseManager.getFilingsByIds(
+						new ArrayList<>(upgradePlainTextById.keySet())
+				);
+				for (Filing f : upgradedFilings) {
+					if (!f.isLocalArchive()) {
+						continue;
 					}
-				} catch (Exception e) {
-					LOG.warn(
-							"Bulk full-text indexing failed for chunk in {} (will retry in backfill): {}",
-							filename, e.getMessage()
-					);
+					String text = upgradePlainTextById.get(f.getFilingId());
+					if (text != null) {
+						toIndex.put(f, text);
+					}
 				}
 			}
 		}
-		return inserted.size();
+
+		if (indexOpenSearch && !toIndex.isEmpty()) {
+			try {
+				Set<UUID> indexedIds = fullTextSearchService.indexFilingsBulk(toIndex);
+				if (!indexedIds.isEmpty()) {
+					databaseManager.markFullTextIndexedBatch(indexedIds);
+				}
+			} catch (Exception e) {
+				LOG.warn(
+						"Bulk full-text indexing failed for chunk in {} (will retry in backfill): {}",
+						filename, e.getMessage()
+				);
+			}
+		}
+		return new BatchWriteResult(insertedCount, upgradedCount);
 	}
 
-	private int awaitWrite(Future<Integer> pendingWrite) throws Exception {
+	private BatchWriteResult awaitWrite(Future<BatchWriteResult> pendingWrite) throws Exception {
 		try {
 			return pendingWrite.get();
 		} catch (ExecutionException e) {

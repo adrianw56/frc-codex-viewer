@@ -13,6 +13,7 @@ import java.util.function.Consumer;
 import com.frc.codex.model.AdminFilingStats;
 import com.frc.codex.model.RegistryCode;
 import com.frc.codex.model.Company;
+import com.frc.codex.model.ExistingFilingSource;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
@@ -20,6 +21,7 @@ import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.IndexedFieldStats;
 import com.frc.codex.model.LiveCompany;
 import com.frc.codex.model.LiveEntityXbrlStats;
+import com.frc.codex.model.LocalArchiveFilingUpgrade;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.PreIndexedFiling;
@@ -47,6 +49,23 @@ public interface DatabaseManager {
 			Collection<String> companyNumbers
 	) {
 		return Set.of();
+	}
+	default Map<String, ExistingFilingSource> findExistingFilingSourcesByCompanyDocumentKey(
+			RegistryCode registryCode,
+			Collection<String> companyNumbers
+	) {
+		Set<String> keys = findExistingFilingCompanyDocumentKeys(registryCode, companyNumbers);
+		if (keys == null || keys.isEmpty()) {
+			return Map.of();
+		}
+		Map<String, ExistingFilingSource> sources = new java.util.HashMap<>(keys.size());
+		for (String key : keys) {
+			sources.put(key, new ExistingFilingSource(null, true, false, false, false));
+		}
+		return sources;
+	}
+	default int upgradeFilingsToLocalArchive(List<LocalArchiveFilingUpgrade> upgrades) {
+		return 0;
 	}
 	UUID createStreamEvent(long timepoint, String json);
 	default void createStreamEvents(List<Map.Entry<Long, String>> events) {

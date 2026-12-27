@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.LinkedHashMap;
@@ -36,9 +37,11 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.thymeleaf.util.StringUtils;
 
+import com.frc.codex.clients.companieshouse.LocalArchiveUri;
 import com.frc.codex.database.DatabaseManager;
 import com.frc.codex.model.AdminFilingStats;
 import com.frc.codex.model.Company;
+import com.frc.codex.model.ExistingFilingSource;
 import com.frc.codex.model.Filing;
 import com.frc.codex.model.FilingResultRequest;
 import com.frc.codex.model.FilingStatus;
@@ -47,6 +50,7 @@ import com.frc.codex.model.ImportCutoffSettings;
 import com.frc.codex.model.IndexedFieldStats;
 import com.frc.codex.model.LiveCompany;
 import com.frc.codex.model.LiveEntityXbrlStats;
+import com.frc.codex.model.LocalArchiveFilingUpgrade;
 import com.frc.codex.model.LocalArchiveSettings;
 import com.frc.codex.model.NewFilingRequest;
 import com.frc.codex.model.PreIndexedFiling;
@@ -290,35 +294,169 @@ public class DatabaseManagerImpl implements AutoCloseable, DatabaseManager {
 			RegistryCode registryCode,
 			Collection<String> companyNumbers
 	) {
+		return findExistingFilingSourcesByCompanyDocumentKey(registryCode, companyNumbers).keySet();
+	}
+
+	public Map<String, ExistingFilingSource> findExistingFilingSourcesByCompanyDocumentKey(
+			RegistryCode registryCode,
+			Collection<String> companyNumbers
+	) {
 		if (registryCode == null || companyNumbers == null || companyNumbers.isEmpty()) {
-			return Set.of();
+			return Map.of();
 		}
-		Set<String> keys = new HashSet<>();
+		Map<String, ExistingFilingSource> sources = new HashMap<>();
 		try (Connection connection = getInitializedConnection(true)) {
-			String sql = "SELECT company_number, document_date FROM filings " +
+			String sql = "SELECT filing_id, company_number, document_date, download_url, " +
+					"metadata_indexed_at, full_text_indexed_at " +
+					"FROM filings " +
 					"WHERE registry_code = ? " +
 					"AND company_number = ANY(?) " +
 					"AND document_date IS NOT NULL " +
 					"AND status != ?";
-			PreparedStatement statement = connection.prepareStatement(sql);
-			statement.setString(1, registryCode.getCode());
-			java.sql.Array pgArray = connection.createArrayOf("varchar", companyNumbers.toArray(new String[0]));
-			statement.setArray(2, pgArray);
-			statement.setString(3, FilingStatus.DELETED.toString());
-			try (ResultSet rs = statement.executeQuery()) {
-				while (rs.next()) {
-					String companyNumber = rs.getString(1);
-					Timestamp docTs = rs.getTimestamp(2, TIMEZONE_UTC);
-					if (companyNumber != null && docTs != null) {
+			try (PreparedStatement statement = connection.prepareStatement(sql)) {
+				statement.setString(1, registryCode.getCode());
+				java.sql.Array pgArray = connection.createArrayOf("varchar", companyNumbers.toArray(new String[0]));
+				statement.setArray(2, pgArray);
+				statement.setString(3, FilingStatus.DELETED.toString());
+				try (ResultSet rs = statement.executeQuery()) {
+					while (rs.next()) {
+						String companyNumber = rs.getString("company_number");
+						Timestamp docTs = rs.getTimestamp("document_date", TIMEZONE_UTC);
+						if (companyNumber == null || docTs == null) {
+							continue;
+						}
 						LocalDate docDate = docTs.toInstant().atZone(ZoneOffset.UTC).toLocalDate();
-						keys.add(companyNumber + "|" + docDate);
+						String key = companyNumber + "|" + docDate;
+						boolean isLocal = LocalArchiveUri.isLocalArchiveUri(rs.getString("download_url"));
+						ExistingFilingSource previous = sources.get(key);
+						if (previous != null) {
+							sources.put(key, new ExistingFilingSource(
+									null,
+									previous.localArchive() || isLocal,
+									false,
+									false,
+									true
+							));
+						} else {
+							UUID filingId = UUID.fromString(rs.getString("filing_id"));
+							boolean needsMetadata = rs.getTimestamp("metadata_indexed_at") == null;
+							boolean needsFullText = rs.getTimestamp("full_text_indexed_at") == null;
+							sources.put(key, new ExistingFilingSource(
+									filingId,
+									isLocal,
+									needsMetadata,
+									needsFullText,
+									false
+							));
+						}
 					}
 				}
 			}
 		} catch (SQLException e) {
 			throw new RuntimeException(e);
 		}
-		return keys;
+		return sources;
+	}
+
+	public int upgradeFilingsToLocalArchive(List<LocalArchiveFilingUpgrade> upgrades) {
+		if (upgrades == null || upgrades.isEmpty()) {
+			return 0;
+		}
+		List<LocalArchiveFilingUpgrade> simpleUpgrades = new ArrayList<>();
+		List<LocalArchiveFilingUpgrade> metadataUpgrades = new ArrayList<>();
+		for (LocalArchiveFilingUpgrade upgrade : upgrades) {
+			if (upgrade == null || upgrade.filingId() == null) {
+				continue;
+			}
+			if (upgrade.backfillMetadata()) {
+				metadataUpgrades.add(upgrade);
+			} else {
+				simpleUpgrades.add(upgrade);
+			}
+		}
+		if (simpleUpgrades.isEmpty() && metadataUpgrades.isEmpty()) {
+			return 0;
+		}
+		int updatedTotal = 0;
+		try (Connection connection = getInitializedConnection(false)) {
+			if (!simpleUpgrades.isEmpty()) {
+				String sql = "UPDATE filings SET " +
+						"download_url = ?, " +
+						"external_view_url = ?, " +
+						"format = ?, " +
+						"company_name = COALESCE(NULLIF(company_name, ''), ?) " +
+						"WHERE filing_id = ? " +
+						"AND status != ? " +
+						"AND download_url NOT LIKE 'local-archive://%'";
+				try (PreparedStatement statement = connection.prepareStatement(sql)) {
+					for (LocalArchiveFilingUpgrade u : simpleUpgrades) {
+						int i = 0;
+						statement.setString(++i, u.downloadUrl());
+						statement.setString(++i, u.externalViewUrl());
+						statement.setString(++i, u.format());
+						setNullableString(statement, ++i, u.companyName());
+						statement.setObject(++i, u.filingId());
+						statement.setString(++i, FilingStatus.DELETED.toString());
+						statement.addBatch();
+					}
+					updatedTotal += sumBatchUpdateCounts(statement.executeBatch());
+				}
+			}
+			if (!metadataUpgrades.isEmpty()) {
+				String sql = "UPDATE filings SET " +
+						"download_url = ?, " +
+						"external_view_url = ?, " +
+						"format = ?, " +
+						"company_name = COALESCE(NULLIF(company_name, ''), ?), " +
+						"entity_dormant = CASE WHEN metadata_indexed_at IS NULL THEN ? ELSE entity_dormant END, " +
+						"accounting_standards_applied = CASE WHEN metadata_indexed_at IS NULL THEN ? ELSE accounting_standards_applied END, " +
+						"accounts_status_audited_or_unaudited = CASE WHEN metadata_indexed_at IS NULL THEN ? ELSE accounts_status_audited_or_unaudited END, " +
+						"accounts_type = CASE WHEN metadata_indexed_at IS NULL THEN ? ELSE accounts_type END, " +
+						"legal_form_entity = CASE WHEN metadata_indexed_at IS NULL THEN ? ELSE legal_form_entity END, " +
+						"metadata_indexed_at = COALESCE(metadata_indexed_at, CURRENT_TIMESTAMP) " +
+						"WHERE filing_id = ? " +
+						"AND status != ? " +
+						"AND download_url NOT LIKE 'local-archive://%'";
+				try (PreparedStatement statement = connection.prepareStatement(sql)) {
+					for (LocalArchiveFilingUpgrade u : metadataUpgrades) {
+						int i = 0;
+						statement.setString(++i, u.downloadUrl());
+						statement.setString(++i, u.externalViewUrl());
+						statement.setString(++i, u.format());
+						setNullableString(statement, ++i, u.companyName());
+						if (u.entityDormant() == null) {
+							statement.setNull(++i, java.sql.Types.BOOLEAN);
+						} else {
+							statement.setBoolean(++i, u.entityDormant());
+						}
+						setNullableString(statement, ++i, u.accountingStandardsApplied());
+						setNullableString(statement, ++i, u.accountsStatusAuditedOrUnaudited());
+						setNullableString(statement, ++i, u.accountsType());
+						setNullableString(statement, ++i, u.legalFormEntity());
+						statement.setObject(++i, u.filingId());
+						statement.setString(++i, FilingStatus.DELETED.toString());
+						statement.addBatch();
+					}
+					updatedTotal += sumBatchUpdateCounts(statement.executeBatch());
+				}
+			}
+			connection.commit();
+		} catch (SQLException e) {
+			throw new RuntimeException(e);
+		}
+		return updatedTotal;
+	}
+
+	private static int sumBatchUpdateCounts(int[] counts) {
+		int total = 0;
+		for (int count : counts) {
+			if (count > 0) {
+				total += count;
+			} else if (count == java.sql.Statement.SUCCESS_NO_INFO) {
+				total += 1;
+			}
+		}
+		return total;
 	}
 
 	public List<Filing> createPreIndexedFilings(List<PreIndexedFiling> filings) {

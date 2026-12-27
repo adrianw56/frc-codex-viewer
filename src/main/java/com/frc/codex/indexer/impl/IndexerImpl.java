@@ -79,6 +79,7 @@ public class IndexerImpl implements Indexer {
 	private static final Logger LOG = LoggerFactory.getLogger(IndexerImpl.class);
 	private static final int COMPANY_DATA_UPSERT_BATCH_SIZE = 5000;
 	private static final int COMPANY_DATA_UNLIMITED_QUEUE_BATCH_SIZE = 5000;
+	private static final long DEFAULT_CH_METADATA_REQUEST_DELAY_MS = 2_000L;
 	private final CompaniesHouseCompaniesIndexer companiesHouseCompaniesIndexer;
 	private final CompaniesHouseClient companiesHouseClient;
 	private final CompaniesHouseHistoryClient companiesHouseHistoryClient;
@@ -98,6 +99,8 @@ public class IndexerImpl implements Indexer {
 	private final LocalArchiveIngester localArchiveIngester;
 	private final AtomicBoolean localArchiveIngestRunning = new AtomicBoolean(false);
 	private final Map<RegistryCode, Instant> metadataCooldownUntil = new EnumMap<>(RegistryCode.class);
+	private final long chMetadataRequestDelayMs;
+	private long nextChMetadataRequestAtMs = 0L;
 	private Date fcaSessionLastStartedDate;
 	private Date fcaSessionLastEndedDate;
 
@@ -128,7 +131,8 @@ public class IndexerImpl implements Indexer {
 				metricManager,
 				queueManager,
 				uploadIndexer,
-				null
+				null,
+				0L
 		);
 	}
 
@@ -148,6 +152,40 @@ public class IndexerImpl implements Indexer {
 			UploadIndexer uploadIndexer,
 			FullTextSearchService fullTextSearchService
 	) {
+		this(
+				companiesHouseClient,
+				companiesHouseCompaniesIndexer,
+				companiesHouseHistoryClient,
+				companiesHouseStreamIndexer,
+				companiesHouseStreamListener,
+				databaseManager,
+				fcaClient,
+				properties,
+				lambdaManager,
+				metricManager,
+				queueManager,
+				uploadIndexer,
+				fullTextSearchService,
+				DEFAULT_CH_METADATA_REQUEST_DELAY_MS
+		);
+	}
+
+	IndexerImpl(
+			CompaniesHouseClient companiesHouseClient,
+			CompaniesHouseCompaniesIndexer companiesHouseCompaniesIndexer,
+			CompaniesHouseHistoryClient companiesHouseHistoryClient,
+			CompaniesHouseStreamIndexer companiesHouseStreamIndexer,
+			CompaniesHouseStreamListener companiesHouseStreamListener,
+			DatabaseManager databaseManager,
+			FcaClient fcaClient,
+			FilingIndexProperties properties,
+			LambdaManager lambdaManager,
+			MetricManager metricManager,
+			QueueManager queueManager,
+			UploadIndexer uploadIndexer,
+			FullTextSearchService fullTextSearchService,
+			long chMetadataRequestDelayMs
+	) {
 		this.companiesHouseClient = companiesHouseClient;
 		this.companiesHouseCompaniesIndexer = companiesHouseCompaniesIndexer;
 		this.companiesHouseHistoryClient = companiesHouseHistoryClient;
@@ -161,6 +199,7 @@ public class IndexerImpl implements Indexer {
 		this.properties = properties;
 		this.queueManager = queueManager;
 		this.uploadIndexer = uploadIndexer;
+		this.chMetadataRequestDelayMs = Math.max(0L, chMetadataRequestDelayMs);
 		this.companiesHouseFilenamePattern = Pattern.compile(
 				"Prod\\d+_\\d+_([a-zA-Z0-9]+)_(\\d{8})\\..*"
 		);
@@ -740,6 +779,9 @@ public class IndexerImpl implements Indexer {
 				if (filing == null) {
 					continue;
 				}
+				if (RegistryCode.COMPANIES_HOUSE.getCode().equalsIgnoreCase(filing.getRegistryCode())) {
+					paceCompaniesHouseMetadataRequest();
+				}
 				// Invoke the Lambda function in lightweight metadata-only mode (also extracting full text if enabled).
 				boolean includeFullText = fullTextSearchService != null && fullTextSearchService.isEnabled();
 				LOG.info("Started metadata-only indexing of {} filing via Lambda: {}", filing.getRegistryCode(), filing.getFilingId());
@@ -761,6 +803,18 @@ public class IndexerImpl implements Indexer {
 			}
 			Thread.sleep(200);
 		}
+	}
+
+	private void paceCompaniesHouseMetadataRequest() throws InterruptedException {
+		if (chMetadataRequestDelayMs <= 0L) {
+			return;
+		}
+		long now = System.currentTimeMillis();
+		long waitMs = nextChMetadataRequestAtMs - now;
+		if (waitMs > 0L) {
+			Thread.sleep(waitMs);
+		}
+		nextChMetadataRequestAtMs = System.currentTimeMillis() + chMetadataRequestDelayMs;
 	}
 
 	private boolean isMetadataInCooldown(RegistryCode registryCode) {

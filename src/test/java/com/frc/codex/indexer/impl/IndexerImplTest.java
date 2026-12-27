@@ -208,6 +208,65 @@ class IndexerImplTest {
 		verify(databaseManager, never()).applyFilingResult(any());
 	}
 
+	@Test
+	void preprocessFcaViaLambda_pacesConsecutiveCompaniesHouseRequests() throws Exception {
+		long delayMs = 80L;
+		IndexerImpl pacedIndexer = new IndexerImpl(
+				companiesHouseClient,
+				companiesHouseCompaniesIndexer,
+				companiesHouseHistoryClient,
+				companiesHouseStreamIndexer,
+				companiesHouseStreamListener,
+				databaseManager,
+				fcaClient,
+				properties,
+				lambdaManager,
+				metricManager,
+				queueManager,
+				uploadIndexer,
+				null,
+				delayMs
+		);
+
+		when(properties.lambdaPreprocessingConcurrency()).thenReturn(2);
+		when(databaseManager.isFcaFilingsEnabled()).thenReturn(false);
+
+		Filing ch1 = filing("00000000-0000-0000-0000-000000000021", RegistryCode.COMPANIES_HOUSE);
+		Filing ch2 = filing("00000000-0000-0000-0000-000000000022", RegistryCode.COMPANIES_HOUSE);
+		Set<UUID> indexed = ConcurrentHashMap.newKeySet();
+		List<Long> invokeTimestamps = new ArrayList<>();
+
+		when(databaseManager.getFilingsNeedingMetadata(eq(RegistryCode.COMPANIES_HOUSE), anyInt()))
+				.thenAnswer(inv -> List.of(ch1, ch2).stream()
+						.filter(f -> !indexed.contains(f.getFilingId()))
+						.toList());
+
+		InvokeResponse ok1 = InvokeResponse.builder().statusCode(200).payload(SdkBytes.fromUtf8String("1")).build();
+		InvokeResponse ok2 = InvokeResponse.builder().statusCode(200).payload(SdkBytes.fromUtf8String("2")).build();
+		when(lambdaManager.invokeAsync(any(FilingPayload.class))).thenAnswer(inv -> {
+			FilingPayload payload = inv.getArgument(0);
+			invokeTimestamps.add(System.currentTimeMillis());
+			return CompletableFuture.completedFuture(payload.filingId().equals(ch1.getFilingId()) ? ok1 : ok2);
+		});
+		when(lambdaManager.parseResult(ok1)).thenReturn(
+				FilingResultRequest.builder().filingId(ch1.getFilingId()).metadataOnly(true).success(true).build()
+		);
+		when(lambdaManager.parseResult(ok2)).thenReturn(
+				FilingResultRequest.builder().filingId(ch2.getFilingId()).metadataOnly(true).success(true).build()
+		);
+		doAnswer(inv -> {
+			FilingResultRequest req = inv.getArgument(0);
+			indexed.add(req.getFilingId());
+			return null;
+		}).when(databaseManager).applyFilingResult(any(FilingResultRequest.class));
+
+		pacedIndexer.preprocessFcaViaLambda();
+
+		assertEquals(2, invokeTimestamps.size());
+		long elapsedMs = invokeTimestamps.get(1) - invokeTimestamps.get(0);
+		assertTrue(elapsedMs >= delayMs - 10L, "Expected pacing delay >= " + (delayMs - 10L) + "ms, got " + elapsedMs + "ms");
+	}
+
 	private Path createTestArchiveZip(Path zipPath, String... entryNames) throws IOException {
 		Files.createDirectories(zipPath.getParent());
 		try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zipPath))) {
@@ -241,8 +300,8 @@ class IndexerImplTest {
 		when(databaseManager.checkRegistryLimit(RegistryCode.COMPANIES_HOUSE, -1)).thenReturn(false);
 		when(databaseManager.checkCompaniesLimit(1000)).thenReturn(false);
 		when(databaseManager.getCompaniesCompanyNumbers()).thenReturn(Set.of());
-		when(databaseManager.findExistingFilingCompanyDocumentKeys(eq(RegistryCode.COMPANIES_HOUSE), any()))
-				.thenReturn(Set.of());
+		when(databaseManager.findExistingFilingSourcesByCompanyDocumentKey(eq(RegistryCode.COMPANIES_HOUSE), any()))
+				.thenReturn(java.util.Map.of());
 
 		Set<String> recordedArchives = new HashSet<>();
 		List<CompaniesHouseArchive> createdArchives = new ArrayList<>();
@@ -328,8 +387,8 @@ class IndexerImplTest {
 		when(properties.filingLimitCompaniesHouse()).thenReturn(-1);
 		when(databaseManager.checkRegistryLimit(RegistryCode.COMPANIES_HOUSE, -1)).thenReturn(false);
 		when(databaseManager.companiesHouseArchiveExists("Accounts_Monthly_Data-March2025.zip")).thenReturn(false);
-		when(databaseManager.findExistingFilingCompanyDocumentKeys(eq(RegistryCode.COMPANIES_HOUSE), any()))
-				.thenReturn(Set.of());
+		when(databaseManager.findExistingFilingSourcesByCompanyDocumentKey(eq(RegistryCode.COMPANIES_HOUSE), any()))
+				.thenReturn(java.util.Map.of());
 		when(databaseManager.createPreIndexedFilings(any())).thenReturn(List.of());
 
 		indexer.indexCompaniesFromCompaniesHouseArchives();
@@ -358,8 +417,8 @@ class IndexerImplTest {
 		when(properties.filingLimitCompaniesHouse()).thenReturn(-1);
 		when(databaseManager.checkRegistryLimit(RegistryCode.COMPANIES_HOUSE, -1)).thenReturn(false);
 		when(databaseManager.companiesHouseArchiveExists(anyString())).thenReturn(false);
-		when(databaseManager.findExistingFilingCompanyDocumentKeys(eq(RegistryCode.COMPANIES_HOUSE), any()))
-				.thenReturn(Set.of());
+		when(databaseManager.findExistingFilingSourcesByCompanyDocumentKey(eq(RegistryCode.COMPANIES_HOUSE), any()))
+				.thenReturn(java.util.Map.of());
 		when(databaseManager.createPreIndexedFilings(any())).thenReturn(List.of());
 
 		indexer.indexCompaniesFromCompaniesHouseArchives();

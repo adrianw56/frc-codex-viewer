@@ -301,9 +301,12 @@ Admin dashboard capabilities include:
     to PostgreSQL (`metadata_indexed_at` populated) and OpenSearch (`POST /_bulk`,
     `full_text_indexed_at` populated) with **zero Companies House API calls**.
   - Respects `import_cutoff_settings` (skipping pre-cutoff entries by filename date
-    without decompressing), deduplicates by `(company_number, document_date)`, and
-    respects `FILING_LIMIT_COMPANIES_HOUSE` (pausing mid-archive without marking it
-    completed in `ch_archives` so ingestion resumes cleanly if the limit is raised).
+    without decompressing), deduplicates by `(company_number, document_date)`, upgrades
+    existing unambiguous API-sourced filings in place to `local-archive://` (preserving
+    `filing_id`, `external_filing_id`, `filing_date`, and any completed S3 assets while
+    backfilling missing metadata/full text in-process), and respects
+    `FILING_LIMIT_COMPANIES_HOUSE` (pausing mid-archive without marking it completed in
+    `ch_archives` so ingestion resumes cleanly if the limit is raised).
   - Stores a `local-archive://<relativeZipPath>#<entryName>` reference so previews
     (`/view/{filingId}/public`), raw iXBRL downloads (`/download/{filingId}/ixbrl`), and
     on-demand Arelle viewer / OIM generation in Lambda read straight from the mounted ZIPs
