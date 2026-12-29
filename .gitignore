@@ -23,3 +23,5 @@ src/main/resources/static/localhost:8080
 .ruff_cache
 .pytest_cache
 .mypy_cache
+.vscode
+.agents

@@ -25,6 +25,8 @@ I have also made other changes along the way to the user interface and underlyin
   - Includes a background backfill worker (`FullTextIndexerImpl`) with automatic rate-limit cooldown and a local single-node `opensearch` service in `dev/compose.yml`.
 - **CSV export:**
   - Adds `GET /export` (**Export results as CSV**) streaming up to 50,000 matching filings with company details, dates, taxonomy fields, and direct viewer URLs, with formula-injection sanitization.
+- **Read-only query & iXBRL analysis CLI (`tools/xbrl_cli.py`):**
+  - Adds a standalone Python CLI for self-hosted deployments to inspect dataset stats, search PostgreSQL and OpenSearch (with instant facet aggregations and bulk CSV exports), look up company histories, run read-only SQL queries, and extract structured iXBRL facts (`facts`, `batch-facts`) or plain-text keyword excerpts (`text`) directly from local Companies House bulk ZIP archives—without invoking Arelle or external APIs.
 - **Lightweight metadata-only & full-text Lambda modes:**
   - Extends `frc-codex-lambda` with `metadata_only` (with optional `include_full_text`) and `full_text_only` modes to extract taxonomy metadata and plain text directly from XHTML/ZIP filings without invoking Arelle or uploading to S3.
   - Adds scheduled background metadata indexing (`LAMBDA_PREPROCESSING_CONCURRENCY`), prioritizing newly discovered Companies House filings and pacing Companies House API downloads.
@@ -111,6 +113,47 @@ To prepare taxonomy packages:
 To avoid the need to maintain an authenticated application or area of the filing index,
 support operations can be performed within the AWS console by invoking the `frc-codex-support`
 Lambda function.
+
+### Query & Analysis CLI (`tools/xbrl_cli.py`)
+A standalone, strictly read-only CLI for querying a self-hosted PostgreSQL + OpenSearch +
+local-archive deployment directly from the terminal (or from automated scripts / AI tools).
+Requires Python 3.10+ with `lxml` (already included in `requirements.txt`) and either a local
+`psql` binary or Docker access to the Postgres container.
+
+```bash
+# Dataset overview, active settings, and OpenSearch facet counts
+python3 tools/xbrl_cli.py stats
+
+# Filter filings in PostgreSQL or stream a cohort to CSV
+python3 tools/xbrl_cli.py search --standard FRS102 --audit Audited --min-doc-date 2025-01-01 --limit 25
+
+# Full-text search in OpenSearch with snippets and instant facet aggregations
+python3 tools/xbrl_cli.py fulltext '"going concern"' --min-filed 2025-01-01 --aggs --limit 10
+
+# Live company record + filing history
+python3 tools/xbrl_cli.py company 09427216
+
+# Extract structured iXBRL facts or keyword excerpts directly from local archive ZIPs
+python3 tools/xbrl_cli.py facts <filing_id> --numeric-only --no-dimensions
+python3 tools/xbrl_cli.py text <filing_id> --around "going concern" --context-lines 3
+
+# Batch-extract XBRL concepts across a CSV of filings (grouped by archive ZIP)
+python3 tools/xbrl_cli.py batch-facts /tmp/cohort.csv --concepts "Turnover|NetAssets|Employees" --numeric-only --out /tmp/facts.csv
+
+# Run a custom read-only SQL SELECT query
+python3 tools/xbrl_cli.py sql "SELECT accounting_standards_applied, COUNT(*) FROM filings WHERE status <> 'deleted' GROUP BY 1 ORDER BY 2 DESC"
+```
+
+Defaults match `dev/compose.yml` (`127.0.0.1:5432` / container `dev-postgres-1`, OpenSearch at
+`http://127.0.0.1:9200`, web links at `http://127.0.0.1:8080`, and the archive directory from
+`local_archive_settings`). Override with `XBRL_DATABASE_URL`, `XBRL_PG_CONTAINER`,
+`XBRL_OPENSEARCH_URL`, `XBRL_ARCHIVE_DIR`, or `XBRL_WEB_URL`.
+
+> [!NOTE]
+> `facts` and `batch-facts` parse inline XBRL directly with `lxml` (resolving contexts,
+> periods, units, dimensions, scales, and signs) for high-throughput analysis without Arelle
+> cold starts; they do not perform full taxonomy schema validation or calculation linkbase
+> resolution.
 
 
 ## Docker
