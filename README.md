@@ -25,8 +25,9 @@ I have also made other changes along the way to the user interface and underlyin
   - Includes a background backfill worker (`FullTextIndexerImpl`) with automatic rate-limit cooldown and a local single-node `opensearch` service in `dev/compose.yml`.
 - **CSV export:**
   - Adds `GET /export` (**Export results as CSV**) streaming up to 50,000 matching filings with company details, dates, taxonomy fields, and direct viewer URLs, with formula-injection sanitization.
-- **Read-only query & iXBRL analysis CLI (`tools/xbrl_cli.py`):**
+- **Read-only query & iXBRL analysis CLI (`tools/xbrl_cli.py`) & Agent Skill:**
   - Adds a standalone Python CLI for self-hosted deployments to inspect dataset stats, search PostgreSQL and OpenSearch (with instant facet aggregations and bulk CSV exports), look up company histories, run read-only SQL queries, and extract structured iXBRL facts (`facts`, `batch-facts`) or plain-text keyword excerpts (`text`) directly from local Companies House bulk ZIP archives—without invoking Arelle or external APIs.
+  - Includes a portable Agent Skill at `.agents/skills/uk-ixbrl-analysis/` (`SKILL.md` and `references/schema.md`) for AI coding/analysis assistants (such as Antigravity, Claude Code, Codex, and Cursor) documenting the database schema, OpenSearch mapping, UK taxonomy facets, and recommended analysis workflows.
 - **Lightweight metadata-only & full-text Lambda modes:**
   - Extends `frc-codex-lambda` with `metadata_only` (with optional `include_full_text`) and `full_text_only` modes to extract taxonomy metadata and plain text directly from XHTML/ZIP filings without invoking Arelle or uploading to S3.
   - Adds scheduled background metadata indexing (`LAMBDA_PREPROCESSING_CONCURRENCY`), prioritizing newly discovered Companies House filings and pacing Companies House API downloads.
@@ -148,6 +149,10 @@ Defaults match `dev/compose.yml` (`127.0.0.1:5432` / container `dev-postgres-1`,
 `http://127.0.0.1:9200`, web links at `http://127.0.0.1:8080`, and the archive directory from
 `local_archive_settings`). Override with `XBRL_DATABASE_URL`, `XBRL_PG_CONTAINER`,
 `XBRL_OPENSEARCH_URL`, `XBRL_ARCHIVE_DIR`, or `XBRL_WEB_URL`.
+
+A portable Agent Skill documenting the CLI, PostgreSQL schema, OpenSearch mapping, and UK
+taxonomy concepts is also included at `.agents/skills/uk-ixbrl-analysis/SKILL.md` for AI
+assistants that support the `.agents/skills/` convention.
 
 > [!NOTE]
 > `facts` and `batch-facts` parse inline XBRL directly with `lxml` (resolving contexts,

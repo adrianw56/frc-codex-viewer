@@ -24,4 +24,3 @@ src/main/resources/static/localhost:8080
 .pytest_cache
 .mypy_cache
 .vscode
-.agents
